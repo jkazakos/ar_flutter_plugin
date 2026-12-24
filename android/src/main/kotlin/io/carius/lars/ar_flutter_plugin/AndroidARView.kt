@@ -453,6 +453,8 @@ internal class AndroidARView(
                     "initGoogleCloudAnchorMode" -> {
                         if (arSceneView.session != null) {
                             val config = Config(arSceneView.session)
+                            // A new config detects planes by default: keep the mode set by "init"
+                            config.planeFindingMode = arSceneView.session!!.config.planeFindingMode
                             config.cloudAnchorMode = Config.CloudAnchorMode.ENABLED
                             config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                             config.focusMode = Config.FocusMode.AUTO
@@ -472,6 +474,8 @@ internal class AndroidARView(
                     "initGeospatialMode" -> {
                         if (arSceneView.session != null) {
                             val config = Config(arSceneView.session)
+                            // A new config detects planes by default: keep the mode set by "init"
+                            config.planeFindingMode = arSceneView.session!!.config.planeFindingMode
                             config.cloudAnchorMode = Config.CloudAnchorMode.ENABLED
                             config.geospatialMode = Config.GeospatialMode.ENABLED
                             config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
@@ -529,6 +533,12 @@ internal class AndroidARView(
     override fun dispose() {
         // Destroy AR session
         Log.d(TAG, "dispose called")
+        // The application and the messenger outlive this view, so anything still registered with
+        // them would keep it, its scene and its session in memory
+        activity.application.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
+        sessionManagerChannel.setMethodCallHandler(null)
+        objectManagerChannel.setMethodCallHandler(null)
+        anchorManagerChannel.setMethodCallHandler(null)
         try {
             onPause()
             onDestroy()

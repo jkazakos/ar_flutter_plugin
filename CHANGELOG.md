@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Fixes every disposed AR view staying in memory on Android
+- Fixes `initGeospatialMode` and `initGoogleCloudAnchorMode` turning plane detection back on, ignoring `planeDetectionConfig`, on Android
+
 ## 0.8.0
 
 - **BREAKING CHANGE:** `placeGeospatial` moved from `ARSessionManager` to `ARAnchorManager` and now returns `ARGeospatialAnchor`
