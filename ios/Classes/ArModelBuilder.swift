@@ -62,8 +62,7 @@ class ArModelBuilder: NSObject {
 
     // Creates a node from a given gltf2 (.gltf or .glb) model in the Flutter assets folder
     func makeNodeFromGltf(name: String, modelPath: String, transformation: Array<NSNumber>?) -> SCNNode? {
-        guard let model = assetModels[modelPath] ?? loadAssetModel(modelPath: modelPath) else { return nil }
-        assetModels[modelPath] = model
+        guard preloadAssetModel(modelPath: modelPath), let model = assetModels[modelPath] else { return nil }
 
         // The clone shares its geometry and materials with the loaded model
         let node = model.clone()
@@ -72,6 +71,14 @@ class ArModelBuilder: NSObject {
             node.transform = deserializeMatrix4(transform)
         }
         return node
+    }
+
+    // Reads a model from the Flutter assets folder, unless that has been done before. Returns whether it is ready to use
+    func preloadAssetModel(modelPath: String) -> Bool {
+        if assetModels[modelPath] == nil {
+            assetModels[modelPath] = loadAssetModel(modelPath: modelPath)
+        }
+        return assetModels[modelPath] != nil
     }
 
     private func loadAssetModel(modelPath: String) -> SCNNode? {

@@ -396,6 +396,22 @@ internal class AndroidARView(
                         }
                     }
 
+                    "preloadModel" -> {
+                        val loader: FlutterLoader = FlutterInjector.instance().flutterLoader()
+                        val key = loader.getLookupKeyForAsset(call.argument<String>("uri")!!)
+                        val type = when (call.argument<Int>("type")) {
+                            0 -> RenderableSource.SourceType.GLTF2
+                            4 -> RenderableSource.SourceType.GLB
+                            else -> null // Not in the Flutter assets folder
+                        }
+                        if (type == null) {
+                            result.success(false)
+                        } else {
+                            modelBuilder.loadAssetModel(viewContext, key, type)
+                                .whenComplete { model, _ -> result.success(model != null) }
+                        }
+                    }
+
                     "removeNode" -> {
                         val nodeName: String? = call.argument<String>("name")
                         nodeName?.let {

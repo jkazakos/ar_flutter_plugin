@@ -226,6 +226,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     result(false)
                 }
                 break
+            case "preloadModel":
+                // Types 0 and 4 are the models in the Flutter assets folder
+                if let uri = arguments?["uri"] as? String, let type = arguments?["type"] as? Int, type == 0 || type == 4 {
+                    result(modelBuilder.preloadAssetModel(modelPath: FlutterDartProject.lookupKey(forAsset: uri)))
+                } else {
+                    result(false)
+                }
+                break
             case "removeNode":
                 if let name = arguments!["name"] as? String {
                     resolvePendingNodes(where: { $0.node.name == name }, attachTo: nil)

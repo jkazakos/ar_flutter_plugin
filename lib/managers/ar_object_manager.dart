@@ -1,3 +1,4 @@
+import 'package:ar_flutter_plugin/datatypes/node_types.dart';
 import 'package:ar_flutter_plugin/models/ar_anchor.dart';
 import 'package:ar_flutter_plugin/models/ar_node.dart';
 import 'package:ar_flutter_plugin/utils/json_converters.dart';
@@ -114,6 +115,21 @@ class ARObjectManager {
   /// Sets up the AR Object Manager
   onInitialize() {
     _channel.invokeMethod<void>('init', {});
+  }
+
+  /// Loads the model at [uri] in the Flutter assets folder ahead of time, so the first [addNode] that uses it doesn't have to wait for it
+  ///
+  /// Returns whether the model is ready. That is never the case for a [type] that isn't in the Flutter assets folder
+  Future<bool> preloadModel(
+      {required NodeType type, required String uri}) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+              'preloadModel', {'type': type.index, 'uri': uri}) ??
+          false;
+    } on PlatformException catch (e) {
+      print('Platform Exception preloading model: ${e.message}');
+      return false;
+    }
   }
 
   /// Add given node to the given anchor of the underlying AR scene (or to its top-level if no anchor is given) and listen to any changes made to its transformation
