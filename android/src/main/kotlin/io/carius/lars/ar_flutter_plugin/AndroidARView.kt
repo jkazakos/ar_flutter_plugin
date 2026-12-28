@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.opengl.GLES20
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -54,8 +55,39 @@ import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 
+// The texture that ARCore puts the camera images in, and the one that Filament reads them from
+private class CameraTexture(val id: Int, val texture: ExternalTexture)
+
 private class ReleasableArSceneView(context: Context) : ArSceneView(context) {
+    companion object {
+        // The camera textures of released views, for the next ones. Filament writes to memory it has
+        // already freed when it destroys one, which crashes the app at some later moment. Destroying
+        // the rendering engine does the same, so that is never destroyed either
+        private val freeCameraTextures = ArrayDeque<CameraTexture>()
+
+        // Sceneform doesn't give access to these. Its own rules keep their names in minified apps
+        private val cameraTextureId = privateField(ArSceneView::class.java, "cameraTextureId")
+        private val cameraStream = privateField(ArSceneView::class.java, "cameraStream")
+        private val streamTexture = privateField(CameraStream::class.java, "cameraTexture")
+        private val streamHasTexture = privateField(CameraStream::class.java, "isTextureInitialized")
+
+        private fun privateField(owner: Class<*>, name: String) =
+            owner.getDeclaredField(name).apply { isAccessible = true }
+    }
+
     private var isReleased = false
+
+    init {
+        freeCameraTextures.removeFirstOrNull()?.let {
+            GLES20.glDeleteTextures(1, intArrayOf(cameraTextureId.getInt(this)), 0)
+            cameraTextureId.setInt(this, it.id)
+            val stream = cameraStream.get(this) as CameraStream
+            streamTexture.set(stream, it.texture)
+            streamHasTexture.setBoolean(stream, true)
+            // Does nothing if the material is still loading, which sets it afterwards
+            stream.setCameraMaterialToDefault()
+        }
+    }
 
     // Destroys the view without pausing its session, which nothing here uses anymore after this
     fun release() {
@@ -63,8 +95,17 @@ private class ReleasableArSceneView(context: Context) : ArSceneView(context) {
         // What ArSceneView.pause does, apart from the session
         Choreographer.getInstance().removeFrameCallback(this)
         renderer?.onPause()
+        // Without a texture, the view never got a camera image
+        (streamTexture.get(cameraStream.get(this)) as ExternalTexture?)?.let {
+            freeCameraTextures.add(CameraTexture(cameraTextureId.getInt(this), it))
+        }
         destroy()
     }
+
+    // Draws nothing until the first camera image. A used camera texture still has the last image of
+    // the view before this one
+    override fun onBeginFrame(frameTimeNanos: Long): Boolean =
+        super.onBeginFrame(frameTimeNanos) && arFrame?.timestamp != 0L
 
     // A view that is still on screen is laid out after its release too, which needs the renderer
     // and passes the size to the session
@@ -574,7 +615,6 @@ internal class AndroidARView(
         try {
             hideAnimatedGuide()
             onDestroy()
-            ArSceneView.destroyAllResources()
         } catch (e: Exception) {
             e.printStackTrace()
         }
