@@ -14,6 +14,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.Toast
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.*
@@ -141,6 +142,7 @@ internal class AndroidARView(
 
     // UI variables
     private lateinit var arSceneView: ReleasableArSceneView
+    private val container: FrameLayout
     private lateinit var transformationSystem: TransformationSystem
     private var showFeaturePoints = false
     private var showAnimatedGuide = false
@@ -597,7 +599,7 @@ internal class AndroidARView(
         }
 
     override fun getView(): View {
-        return arSceneView
+        return container
     }
 
     override fun dispose() {
@@ -626,6 +628,9 @@ internal class AndroidARView(
         viewContext = context
 
         arSceneView = ReleasableArSceneView(context)
+        // With an accessibility service on, Flutter keeps every view it gets until the app closes.
+        // That should only be an empty one, so the scene is taken out of it in onDestroy
+        container = FrameLayout(context).apply { addView(arSceneView) }
 
         setupLifeCycle(context)
 
@@ -799,6 +804,7 @@ internal class AndroidARView(
                 arSceneView.scene?.removeOnPeekTouchListener(onNodeTapListener)
             }
             arSceneView.release()
+            container.removeView(arSceneView)
         } catch (e: Exception) {
             e.printStackTrace();
         }
