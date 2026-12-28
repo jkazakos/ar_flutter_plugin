@@ -7,6 +7,9 @@ import Combine
 // Responsible for creating Renderables and Nodes
 class ArModelBuilder: NSObject {
 
+    // Models from the Flutter assets folder, by path. Assets can't change while the app runs, so each is read once
+    private var assetModels = [String: SCNNode]()
+
     func makePlane(anchor: ARPlaneAnchor, flutterAssetFile: String?) -> SCNNode {
         let plane = SCNPlane(width: CGFloat(anchor.extent.x), height: CGFloat(anchor.extent.z))
         //Create material
@@ -57,26 +60,31 @@ class ArModelBuilder: NSObject {
        planeNode.position = SCNVector3Make(anchor.center.x, 0, anchor.center.z)
     }
 
-    // Creates a node from a given gltf2 (.gltf) model in the Flutter assets folder
+    // Creates a node from a given gltf2 (.gltf or .glb) model in the Flutter assets folder
     func makeNodeFromGltf(name: String, modelPath: String, transformation: Array<NSNumber>?) -> SCNNode? {
-        
-        var scene: SCNScene
-        let node: SCNNode = SCNNode()
+        guard let model = assetModels[modelPath] ?? loadAssetModel(modelPath: modelPath) else { return nil }
+        assetModels[modelPath] = model
 
+        // The clone shares its geometry and materials with the loaded model
+        let node = model.clone()
+        node.name = name
+        if let transform = transformation {
+            node.transform = deserializeMatrix4(transform)
+        }
+        return node
+    }
+
+    private func loadAssetModel(modelPath: String) -> SCNNode? {
         do {
             let sceneSource = try GLTFSceneSource(named: modelPath)
-            scene = try sceneSource.scene()
+            let scene = try sceneSource.scene()
+            let node = SCNNode()
 
             for child in scene.rootNode.childNodes {
                 child.scale = SCNVector3(0.01,0.01,0.01) // Compensate for the different model dimension definitions in iOS and Android (meters vs. millimeters)
                 //child.eulerAngles.z = -.pi // Compensate for the different model coordinate definitions in iOS and Android
                 //child.eulerAngles.y = -.pi // Compensate for the different model coordinate definitions in iOS and Android
                 node.addChildNode(child.flattenedClone())
-            }
-
-            node.name = name
-            if let transform = transformation {
-                node.transform = deserializeMatrix4(transform)
             }
 
             return node
