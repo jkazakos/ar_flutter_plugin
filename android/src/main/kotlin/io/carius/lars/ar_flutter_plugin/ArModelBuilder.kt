@@ -8,6 +8,7 @@ import com.google.ar.sceneform.math.Vector3
 import com.google.ar.sceneform.math.Quaternion
 import com.google.ar.sceneform.assets.RenderableSource
 
+import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import android.net.Uri
 import android.view.Gravity
@@ -32,6 +33,23 @@ import java.security.AccessController
 
 // Responsible for creating Renderables and Nodes
 class ArModelBuilder {
+    companion object {
+        // Sceneform's converter corrupts memory when it converts two models at the same time, in any view
+        private val converterLock = Any()
+    }
+
+    // Loads the model at [path] in the background
+    private fun buildModel(context: Context, path: String, sourceType: RenderableSource.SourceType): CompletableFuture<ModelRenderable> {
+        val source = RenderableSource.builder().setSource(context, Uri.parse(path), sourceType).build()
+        return ModelRenderable.builder()
+            .setSource(context, Callable {
+                synchronized(converterLock) {
+                    source.call()
+                }
+            })
+            .setRegistryId(path)
+            .build()
+    }
 
     // Creates feature point node
     fun makeFeaturePointNode(context: Context, xPos: Float, yPos: Float, zPos: Float): Node {
@@ -96,14 +114,7 @@ class ArModelBuilder {
 
         val gltfNode = CustomTransformableNode(transformationSystem, objectManagerChannel, enablePans, enableRotation)
 
-        ModelRenderable.builder()
-                .setSource(context, RenderableSource.builder().setSource(
-                        context,
-                        Uri.parse(modelPath),
-                        RenderableSource.SourceType.GLTF2)
-                        .build())
-                .setRegistryId(modelPath)
-                .build()
+        buildModel(context, modelPath, RenderableSource.SourceType.GLTF2)
                 .thenAccept{ renderable ->
                     gltfNode.renderable = renderable
                     gltfNode.name = name
@@ -138,14 +149,7 @@ class ArModelBuilder {
             transformationSystem
         )*/
 
-        ModelRenderable.builder()
-                .setSource(context, RenderableSource.builder().setSource(
-                        context,
-                        Uri.parse(modelPath),
-                        RenderableSource.SourceType.GLB)
-                        .build())
-                .setRegistryId(modelPath)
-                .build()
+        buildModel(context, modelPath, RenderableSource.SourceType.GLB)
                 .thenAccept{ renderable ->
                     gltfNode.renderable = renderable
                     gltfNode.name = name
