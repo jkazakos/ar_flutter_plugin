@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
@@ -34,6 +35,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.FloatBuffer
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.UUID
 import java.io.File
 import java.io.FileOutputStream
@@ -48,7 +51,27 @@ import com.google.ar.core.TrackingState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.concurrent.thread
 
+
+private class ReleasableArSceneView(context: Context) : ArSceneView(context) {
+    private var isReleased = false
+
+    // Destroys the view without pausing its session, which nothing here uses anymore after this
+    fun release() {
+        isReleased = true
+        // What ArSceneView.pause does, apart from the session
+        Choreographer.getInstance().removeFrameCallback(this)
+        renderer?.onPause()
+        destroy()
+    }
+
+    // A view that is still on screen is laid out after its release too, which needs the renderer
+    // and passes the size to the session
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (!isReleased) super.onLayout(changed, left, top, right, bottom)
+    }
+}
 
 internal class AndroidARView(
     val activity: Activity,
@@ -56,10 +79,16 @@ internal class AndroidARView(
     messenger: BinaryMessenger,
     id: Int
 ) : PlatformView {
+    companion object {
+        // Opens once the session of the last disposed view has let go of the camera
+        private var cameraReleased = CountDownLatch(0)
+    }
+
     // constants
     private val TAG: String = AndroidARView::class.java.name
 
     // Lifecycle variables
+    private var isDisposed = false
     private var mUserRequestedInstall = true
     lateinit var activityLifecycleCallbacks: Application.ActivityLifecycleCallbacks
     private val viewContext: Context
@@ -70,7 +99,7 @@ internal class AndroidARView(
     private val anchorManagerChannel: MethodChannel = MethodChannel(messenger, "aranchors_$id")
 
     // UI variables
-    private lateinit var arSceneView: ArSceneView
+    private lateinit var arSceneView: ReleasableArSceneView
     private lateinit var transformationSystem: TransformationSystem
     private var showFeaturePoints = false
     private var showAnimatedGuide = false
@@ -531,6 +560,9 @@ internal class AndroidARView(
     }
 
     override fun dispose() {
+        // Flutter also disposes views that the app has already disposed with ARSessionManager.dispose
+        if (isDisposed) return
+        isDisposed = true
         // Destroy AR session
         Log.d(TAG, "dispose called")
         // The application and the messenger outlive this view, so anything still registered with
@@ -540,7 +572,7 @@ internal class AndroidARView(
         objectManagerChannel.setMethodCallHandler(null)
         anchorManagerChannel.setMethodCallHandler(null)
         try {
-            onPause()
+            hideAnimatedGuide()
             onDestroy()
             ArSceneView.destroyAllResources()
         } catch (e: Exception) {
@@ -553,7 +585,7 @@ internal class AndroidARView(
         Log.d(TAG, "Initializing AndroidARView")
         viewContext = context
 
-        arSceneView = ArSceneView(context)
+        arSceneView = ReleasableArSceneView(context)
 
         setupLifeCycle(context)
 
@@ -686,6 +718,8 @@ internal class AndroidARView(
         }
 
         try {
+            // Only one session can use the camera
+            cameraReleased.await(5, TimeUnit.SECONDS)
             arSceneView.resume()
         } catch (ex: CameraNotAvailableException) {
             Log.d(TAG, "Unable to get camera" + ex)
@@ -697,29 +731,56 @@ internal class AndroidARView(
     }
 
     fun onPause() {
+        hideAnimatedGuide()
+        arSceneView.pause()
+    }
+
+    private fun hideAnimatedGuide() {
         // hide instructions view if no longer required
         if (showAnimatedGuide) {
             val view = activity.findViewById(R.id.content) as ViewGroup
             view.removeView(animatedGuide)
             showAnimatedGuide = false
         }
-        arSceneView.pause()
     }
 
     fun onDestroy() {
+        val session = arSceneView.session
         try {
-            if (arSceneView.session != null) {
-                for (anchor in arSceneView.session!!.allAnchors) {
+            if (session != null) {
+                for (anchor in session.allAnchors) {
                     anchor?.detach()
                 }
             }
 //            cloudAnchorHandler.dispose();
-            arSceneView.scene?.removeOnUpdateListener(sceneUpdateListener)
-            arSceneView.scene?.removeOnPeekTouchListener(onNodeTapListener)
-            arSceneView.session?.close()
-            arSceneView.destroy()
+            // The listeners are only there once the app has initialized the view
+            if (this::sceneUpdateListener.isInitialized) {
+                arSceneView.scene?.removeOnUpdateListener(sceneUpdateListener)
+                arSceneView.scene?.removeOnPeekTouchListener(onNodeTapListener)
+            }
+            arSceneView.release()
         } catch (e: Exception) {
             e.printStackTrace();
+        }
+        if (session != null) closeInBackground(session)
+    }
+
+    private fun closeInBackground(session: Session) {
+        val released = CountDownLatch(1)
+        cameraReleased = released
+        thread(name = "ARSessionClose") {
+            try {
+                session.pause()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                released.countDown()
+            }
+            try {
+                session.close()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 
