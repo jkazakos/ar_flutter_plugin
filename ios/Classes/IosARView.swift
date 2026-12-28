@@ -19,6 +19,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     
     var cancellableCollection = Set<AnyCancellable>() //Used to store all cancellables in (needed for working with Futures)
     var anchorCollection = [String: ARAnchor]() //Used to bookkeep all anchors created by Flutter calls
+
+    // A node waiting for ARKit to create the node of its anchor
+    private struct PendingNode {
+        let anchorIdentifier: UUID
+        let node: SCNNode
+        let completion: (Bool) -> Void
+    }
+    private var pendingNodes = [PendingNode]() // Only used on the main thread
     
     private var cloudAnchorHandler: CloudAnchorHandler? = nil
     private var arcoreSession: GARSession? = nil
@@ -80,6 +88,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
 
     func onDispose(_ result:FlutterResult) {
                 sceneView.session.pause()
+                resolvePendingNodes(where: { _ in true }, attachTo: nil)
                 self.sessionManagerChannel.setMethodCallHandler(nil)
                 self.objectManagerChannel.setMethodCallHandler(nil)
                 self.anchorManagerChannel.setMethodCallHandler(nil)
@@ -219,6 +228,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 break
             case "removeNode":
                 if let name = arguments!["name"] as? String {
+                    resolvePendingNodes(where: { $0.node.name == name }, attachTo: nil)
                     sceneView.scene.rootNode.childNode(withName: name, recursively: true)?.removeFromParentNode()
                 }
                 break
@@ -560,6 +570,11 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
             if (showPlanes) {
                 node.addChildNode(plane)
             }
+        } else {
+            // Called on the rendering thread
+            DispatchQueue.main.async { [weak self] in
+                self?.resolvePendingNodes(where: { $0.anchorIdentifier == anchor.identifier }, attachTo: node)
+            }
         }
     }
 
@@ -586,6 +601,16 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         }
     }
 
+    // Attaches the matching pending nodes to [anchorNode], or drops them if it is nil
+    private func resolvePendingNodes(where matches: (PendingNode) -> Bool, attachTo anchorNode: SCNNode?) {
+        let resolved = pendingNodes.filter(matches)
+        pendingNodes.removeAll(where: matches)
+        for pending in resolved {
+            anchorNode?.addChildNode(pending.node)
+            pending.completion(anchorNode != nil)
+        }
+    }
+
     func addNode(dict_node: Dictionary<String, Any>, dict_anchor: Dictionary<String, Any>? = nil) -> Future<Bool, Never> {
 
         return Future {promise in
@@ -595,12 +620,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 let targetName = dict_anchor?["name"] as? String ?? dict_anchor?["cloudanchorid"] as? String
                 if let targetName = targetName, let _ = dict_anchor?["type"] as? Int {
                     if let anchor = self.anchorCollection[targetName] {
-                        while (self.sceneView.node(for: anchor) == nil) {
-                            usleep(1)
+                        if let anchorNode = self.sceneView.node(for: anchor) {
+                            // Attach node to the top-level node of the specified anchor
+                            anchorNode.addChildNode(node)
+                            promise(.success(true))
+                        } else {
+                            // ARKit creates the top-level node of a new anchor when it renders the next frame
+                            self.pendingNodes.append(PendingNode(anchorIdentifier: anchor.identifier, node: node, completion: { promise(.success($0)) }))
                         }
-                        // Attach node to the top-level node of the specified anchor
-                        self.sceneView.node(for: anchor)?.addChildNode(node)
-                        promise(.success(true))
                     } else {
                         promise(.success(false))
                     }
@@ -626,6 +653,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 case 1: // GLB Model from the web
                     // Add object to scene
                     self.modelBuilder.makeNodeFromWebGlb(name: dict_node["name"] as! String, modelURL: dict_node["uri"] as! String, transformation: dict_node["transformation"] as? Array<NSNumber>)
+                    .receive(on: DispatchQueue.main) // The download finishes on a background thread
                     .sink(receiveCompletion: {
                                     completion in print("Async Model Downloading Task completed: ", completion)
                     }, receiveValue: { val in
@@ -673,7 +701,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     }
 
     func transformNode(name: String, transform: Array<NSNumber>) {
-        let node = sceneView.scene.rootNode.childNode(withName: name, recursively: true)
+        let node = sceneView.scene.rootNode.childNode(withName: name, recursively: true) ?? pendingNodes.first(where: { $0.node.name == name })?.node
         node?.transform = deserializeMatrix4(transform)
     }
 
@@ -856,11 +884,6 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         let arAnchor = ARAnchor(transform: simd_float4x4(deserializeMatrix4(transform)))
         anchorCollection[name] = arAnchor
         sceneView.session.add(anchor: arAnchor)
-        // Ensure root node is added to anchor before any other function can run (if this isn't done, addNode could fail because anchor does not have a root node yet).
-        // The root node is added to the anchor as soon as the async rendering loop runs once, more specifically the function "renderer(_:nodeFor:)"
-        while (sceneView.node(for: arAnchor) == nil) {
-            usleep(1) // wait 1 millionth of a second
-        }
     }
     
     func deleteAnchor(anchorName: String) {
@@ -869,6 +892,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
             if var attachedNodes = sceneView.node(for: anchor)?.childNodes {
                 attachedNodes.removeAll()
             }
+            resolvePendingNodes(where: { $0.anchorIdentifier == anchor.identifier }, attachTo: nil)
             // Remove anchor
             sceneView.session.remove(anchor: anchor)
             // Update bookkeeping
