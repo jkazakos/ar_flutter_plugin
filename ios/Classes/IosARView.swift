@@ -57,9 +57,21 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         self.sceneView.session.run(configuration)
         self.sceneView.session.delegate = self
 
-        self.sessionManagerChannel.setMethodCallHandler(self.onSessionMethodCalled)
-        self.objectManagerChannel.setMethodCallHandler(self.onObjectMethodCalled)
-        self.anchorManagerChannel.setMethodCallHandler(self.onAnchorMethodCalled)
+        // The messenger keeps these handlers, so with a strong reference this view would never be released
+        self.sessionManagerChannel.setMethodCallHandler { [weak self] call, result in self?.onSessionMethodCalled(call, result) }
+        self.objectManagerChannel.setMethodCallHandler { [weak self] call, result in self?.onObjectMethodCalled(call, result) }
+        self.anchorManagerChannel.setMethodCallHandler { [weak self] call, result in self?.onAnchorMethodCalled(call, result) }
+    }
+
+    // Flutter doesn't tell iOS views that they were closed, it only releases them
+    deinit {
+        // The last reference can be gone on the rendering thread, but Flutter only allows channel changes on the main thread
+        DispatchQueue.main.async { [sceneView, sessionManagerChannel, objectManagerChannel, anchorManagerChannel] in
+            sceneView.session.pause()
+            sessionManagerChannel.setMethodCallHandler(nil)
+            objectManagerChannel.setMethodCallHandler(nil)
+            anchorManagerChannel.setMethodCallHandler(nil)
+        }
     }
 
     func view() -> UIView {
@@ -865,13 +877,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     }
     
     private class cloudAnchorUploadedListener: CloudAnchorListener {
-        private var parent: IosARView
+        private weak var parent: IosARView? // Owns this listener through its cloudAnchorHandler
         
         init(parent: IosARView) {
             self.parent = parent
         }
         
         func onCloudTaskComplete(anchorName: String?, anchor: GARAnchor?) {
+            guard let parent = parent else { return }
             if let cloudState = anchor?.cloudState {
                 if (cloudState == GARCloudAnchorState.success) {
                     var args = Dictionary<String, String?>()
@@ -888,13 +901,14 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
     }
 
     private class cloudAnchorDownloadedListener: CloudAnchorListener {
-        private var parent: IosARView
+        private weak var parent: IosARView? // Owns this listener through its cloudAnchorHandler
         
         init(parent: IosARView) {
             self.parent = parent
         }
         
         func onCloudTaskComplete(anchorName: String?, anchor: GARAnchor?) {
+            guard let parent = parent else { return }
             if let cloudState = anchor?.cloudState {
                 if (cloudState == GARCloudAnchorState.success) {
                     let newAnchor = ARAnchor(transform: anchor!.transform)
@@ -902,10 +916,10 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     // Resolved anchors have no local name, so use the cloud ID like Android does
                     parent.anchorManagerChannel.invokeMethod("onAnchorDownloadSuccess", arguments: serializeAnchor(anchor: newAnchor, anchorNode: nil, ganchor: anchor!, name: anchorName ?? anchor!.cloudIdentifier), result: { result in
                         if let anchorName = result as? String {
-                            self.parent.sceneView.session.add(anchor: newAnchor)
-                            self.parent.anchorCollection[anchorName] = newAnchor
+                            parent.sceneView.session.add(anchor: newAnchor)
+                            parent.anchorCollection[anchorName] = newAnchor
                         } else {
-                            self.parent.sessionManagerChannel.invokeMethod("onError", arguments: ["Error while registering downloaded anchor at the AR Flutter plugin"])
+                            parent.sessionManagerChannel.invokeMethod("onError", arguments: ["Error while registering downloaded anchor at the AR Flutter plugin"])
                         }
 
                     })
