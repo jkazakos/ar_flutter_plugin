@@ -42,8 +42,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.UUID
-import java.io.File
-import java.io.FileOutputStream
+import com.google.ar.sceneform.assets.RenderableSource
 import com.google.ar.sceneform.math.Quaternion
 
 import android.R
@@ -1120,7 +1119,7 @@ internal class AndroidARView(
                     val key: String = loader.getLookupKeyForAsset(dict_node["uri"] as String)
 
                     // Add object to scene
-                    modelBuilder.makeNodeFromGltf(
+                    modelBuilder.makeNodeFromAsset(
                         viewContext,
                         transformationSystem,
                         objectManagerChannel,
@@ -1128,6 +1127,7 @@ internal class AndroidARView(
                         enableRotation,
                         dict_node["name"] as String,
                         key,
+                        RenderableSource.SourceType.GLTF2,
                         deserializeTransformation(dict_node["transformation"])
                     )
                         .thenAccept { node ->
@@ -1297,17 +1297,7 @@ internal class AndroidARView(
                     val loader: FlutterLoader = FlutterInjector.instance().flutterLoader()
                     val assetKey: String = loader.getLookupKeyForAsset(dict_node["uri"] as String)
 
-                    val inputStream = viewContext.assets.open(assetKey)
-                    val tempFile = File(viewContext.cacheDir, File(assetKey).name)
-                    inputStream.use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-
-                    val assetFilePath = tempFile.absolutePath
-
-                    modelBuilder.makeNodeFromGlb(viewContext, transformationSystem, objectManagerChannel, enablePans, enableRotation, dict_node["name"] as String, assetFilePath, deserializeTransformation(dict_node["transformation"]))
+                    modelBuilder.makeNodeFromAsset(viewContext, transformationSystem, objectManagerChannel, enablePans, enableRotation, dict_node["name"] as String, assetKey, RenderableSource.SourceType.GLB, deserializeTransformation(dict_node["transformation"]))
                         .thenAccept { node ->
                             val anchorName: String? = dict_anchor?.get("name") as? String ?: dict_anchor?.get("cloudanchorid") as? String
                             val anchorType: Int? = dict_anchor?.get("type") as? Int

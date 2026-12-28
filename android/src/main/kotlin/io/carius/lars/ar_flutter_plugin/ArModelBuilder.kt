@@ -8,6 +8,8 @@ import com.google.ar.sceneform.math.Vector3
 import com.google.ar.sceneform.math.Quaternion
 import com.google.ar.sceneform.assets.RenderableSource
 
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import android.net.Uri
@@ -38,18 +40,57 @@ class ArModelBuilder {
         private val converterLock = Any()
     }
 
-    // Loads the model at [path] in the background
-    private fun buildModel(context: Context, path: String, sourceType: RenderableSource.SourceType): CompletableFuture<ModelRenderable> {
+    // Models from the Flutter assets folder, which are read only once per view. Sceneform keeps its
+    // own only until the next garbage collection
+    private val assetModels = HashMap<String, CompletableFuture<ModelRenderable>>()
+
+    // Loads a gltf or glb model in the Flutter assets folder, or returns it if it is already loaded.
+    // Must be called on the main thread
+    fun loadAssetModel(context: Context, assetKey: String, sourceType: RenderableSource.SourceType): CompletableFuture<ModelRenderable> {
+        assetModels[assetKey]?.takeUnless { it.isCompletedExceptionally }?.let { return it }
+
+        val model = if (sourceType == RenderableSource.SourceType.GLB) {
+            // Sceneform doesn't read glb files from the assets, so they are copied to a file first
+            val file = File(context.cacheDir, File(assetKey).name)
+            buildModel(context, file.absolutePath, sourceType) {
+                context.assets.open(assetKey).use { input ->
+                    FileOutputStream(file).use { output -> input.copyTo(output) }
+                }
+            }
+        } else {
+            buildModel(context, assetKey, sourceType)
+        }
+        assetModels[assetKey] = model
+        return model
+    }
+
+    // Loads the model at [path] in the background, after [prepare] has run there
+    private fun buildModel(context: Context, path: String, sourceType: RenderableSource.SourceType, prepare: () -> Unit = {}): CompletableFuture<ModelRenderable> {
         val source = RenderableSource.builder().setSource(context, Uri.parse(path), sourceType).build()
         return ModelRenderable.builder()
             .setSource(context, Callable {
                 synchronized(converterLock) {
+                    prepare()
                     source.call()
                 }
             })
             .setRegistryId(path)
             .build()
     }
+
+    // Creates a node from a given gltf or glb model in the Flutter assets folder
+    fun makeNodeFromAsset(context: Context, transformationSystem: TransformationSystem, objectManagerChannel: MethodChannel, enablePans: Boolean, enableRotation: Boolean, name: String, assetKey: String, sourceType: RenderableSource.SourceType, transformation: ArrayList<Double>): CompletableFuture<CustomTransformableNode> =
+        loadAssetModel(context, assetKey, sourceType).thenApply { model ->
+            CustomTransformableNode(transformationSystem, objectManagerChannel, enablePans, enableRotation).also { node ->
+                // The copy shares its geometry with the loaded model
+                node.renderable = model.makeCopy()
+                node.name = name
+                val transform = deserializeMatrix4(transformation)
+                node.worldScale = transform.first
+                node.worldPosition = transform.second
+                node.worldRotation = transform.third
+            }
+        }
 
     // Creates feature point node
     fun makeFeaturePointNode(context: Context, xPos: Float, yPos: Float, zPos: Float): Node {
