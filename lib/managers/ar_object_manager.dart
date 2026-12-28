@@ -134,8 +134,6 @@ class ARObjectManager {
         return await _channel.invokeMethod<bool>('addNodeToPlaneAnchor',
             {'node': node.toMap(), 'anchor': anchor.toJson()});
       } else if (anchor is ARGeospatialAnchor) {
-        print(
-            'Now going to call addNodeToGeospatialAnchor with anchor: ${anchor.toJson()}');
         // Case 2: Anchor is an ARGeospatialAnchor
         return await _channel.invokeMethod<bool>('addNodeToGeospatialAnchor',
             {'node': node.toMap(), 'anchor': anchor.toJson()});

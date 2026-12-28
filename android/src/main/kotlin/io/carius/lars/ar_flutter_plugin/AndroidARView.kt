@@ -216,7 +216,6 @@ internal class AndroidARView(
                     }
 
                     "checkEarthTracking" -> {
-                        Log.d("GeoAnchor", "checkEarthTracking called")
                         val session = arSceneView.session
                         if (session == null) {
                             result.error(
@@ -235,12 +234,6 @@ internal class AndroidARView(
                             )
                             return
                         }
-                        Log.d("GeoAnchor", "AR session: $session")
-                        Log.d("GeoAnchor", "Earth object: $earth")
-                        Log.d("GeoAnchor", "Earth tracking state: ${earth.trackingState}")
-                        Log.d("GeoAnchor", "Earth state: ${earth.earthState}")
-                        Log.d("GeoAnchor", "Earth pose: ${earth.cameraGeospatialPose}")
-
                         // Create a map to send back all the relevant information
                         val resultMap = HashMap<String, String>()
                         resultMap["trackingState"] =
@@ -566,14 +559,13 @@ internal class AndroidARView(
 
                     "initGeospatialMode" -> {
                         if (arSceneView.session != null) {
-                            val config = Config(arSceneView.session)
-                            // A new config detects planes by default: keep the mode set by "init"
-                            config.planeFindingMode = arSceneView.session!!.config.planeFindingMode
-                            config.cloudAnchorMode = Config.CloudAnchorMode.ENABLED
-                            config.geospatialMode = Config.GeospatialMode.ENABLED
-                            config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                            config.focusMode = Config.FocusMode.AUTO
-                            arSceneView.session?.configure(config)
+                            val config = arSceneView.session!!.config
+                            // A new session is already in this mode, unless
+                            // "initGoogleCloudAnchorMode" turned it off
+                            if (config.geospatialMode != Config.GeospatialMode.ENABLED) {
+                                config.geospatialMode = Config.GeospatialMode.ENABLED
+                                arSceneView.session?.configure(config)
+                            }
 
                             cloudAnchorHandler = CloudAnchorHandler(arSceneView.session!!)
                         } else {
@@ -779,6 +771,8 @@ internal class AndroidARView(
             val config = Config(session)
             config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
             config.focusMode = Config.FocusMode.AUTO
+            // A new config detects planes by default: leave it to "init" to turn that on
+            config.planeFindingMode = Config.PlaneFindingMode.DISABLED
             // Enable Geospatial mode here
             config.geospatialMode = Config.GeospatialMode.ENABLED
             // Optional: Enabling cloud anchors if needed
@@ -970,27 +964,18 @@ internal class AndroidARView(
 
         // Configure plane detection
         val config = arSceneView.session?.config
+        val planeFindingMode = when (argPlaneDetectionConfig) {
+            1 -> Config.PlaneFindingMode.HORIZONTAL
+            2 -> Config.PlaneFindingMode.VERTICAL
+            3 -> Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+            else -> Config.PlaneFindingMode.DISABLED
+        }
         if (config == null) {
             sessionManagerChannel.invokeMethod("onError", listOf("session is null"))
+        } else if (config.planeFindingMode != planeFindingMode) {
+            config.planeFindingMode = planeFindingMode
+            arSceneView.session?.configure(config)
         }
-        when (argPlaneDetectionConfig) {
-            1 -> {
-                config?.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
-            }
-
-            2 -> {
-                config?.planeFindingMode = Config.PlaneFindingMode.VERTICAL
-            }
-
-            3 -> {
-                config?.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
-            }
-
-            else -> {
-                config?.planeFindingMode = Config.PlaneFindingMode.DISABLED
-            }
-        }
-        arSceneView.session?.configure(config)
 
         // Configure whether or not detected planes should be shown
         arSceneView.planeRenderer.isVisible = if (argShowPlanes == true) true else false
@@ -1103,11 +1088,6 @@ internal class AndroidARView(
             }
             // Release resources
             pointCloud?.release()
-        }
-        val updatedAnchors = arSceneView.arFrame!!.updatedAnchors
-        // Notify the cloudManager of all the updates.
-        if (this::cloudAnchorHandler.isInitialized) {
-            cloudAnchorHandler.onUpdate(updatedAnchors)
         }
 
         if (keepNodeSelected && transformationSystem.selectedNode != null && transformationSystem.selectedNode!!.isTransforming) {
