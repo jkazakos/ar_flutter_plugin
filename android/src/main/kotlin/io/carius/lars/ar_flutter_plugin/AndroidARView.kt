@@ -37,7 +37,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.FloatBuffer
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 import java.io.File
@@ -103,6 +105,11 @@ private class ReleasableArSceneView(context: Context) : ArSceneView(context) {
         destroy()
     }
 
+    // A resume that was still opening the camera at the release starts the frames afterwards
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!isReleased) super.doFrame(frameTimeNanos)
+    }
+
     // Draws nothing until the first camera image. A used camera texture still has the last image of
     // the view before this one
     override fun onBeginFrame(frameTimeNanos: Long): Boolean =
@@ -122,9 +129,13 @@ internal class AndroidARView(
     id: Int
 ) : PlatformView {
     companion object {
-        // Opens once the session of the last disposed view has let go of the camera
-        private var cameraReleased = CountDownLatch(0)
+        // Opens once the newest view has let go of the camera
+        private var newestCameraReleased = CountDownLatch(0)
     }
+
+    // Only one session can use the camera, so this view waits for the one before it to release it
+    private val lastCameraReleased = newestCameraReleased
+    private val cameraReleased = CountDownLatch(1)
 
     // constants
     private val TAG: String = AndroidARView::class.java.name
@@ -134,6 +145,16 @@ internal class AndroidARView(
     private var mUserRequestedInstall = true
     lateinit var activityLifecycleCallbacks: Application.ActivityLifecycleCallbacks
     private val viewContext: Context
+
+    // Runs right away on the main thread, and later on any other
+    private val mainExecutor = Executor { activity.runOnUiThread(it) }
+
+    // The last step of creating, resuming and pausing the session, see addSessionStep
+    private val noSessionTask = CompletableFuture.completedFuture<Void>(null)
+    private var sessionTask = noSessionTask
+
+    // Calls from the app that arrived during a session step, in order
+    private val waitingCalls = ArrayDeque<() -> Unit>()
 
     // Platform channels
     private val sessionManagerChannel: MethodChannel = MethodChannel(messenger, "arsession_$id")
@@ -614,6 +635,7 @@ internal class AndroidARView(
         sessionManagerChannel.setMethodCallHandler(null)
         objectManagerChannel.setMethodCallHandler(null)
         anchorManagerChannel.setMethodCallHandler(null)
+        waitingCalls.clear()
         try {
             hideAnimatedGuide()
             onDestroy()
@@ -625,6 +647,7 @@ internal class AndroidARView(
     init {
 
         Log.d(TAG, "Initializing AndroidARView")
+        newestCameraReleased = cameraReleased
         viewContext = context
 
         arSceneView = ReleasableArSceneView(context)
@@ -634,9 +657,9 @@ internal class AndroidARView(
 
         setupLifeCycle(context)
 
-        sessionManagerChannel.setMethodCallHandler(onSessionMethodCall)
-        objectManagerChannel.setMethodCallHandler(onObjectMethodCall)
-        anchorManagerChannel.setMethodCallHandler(onAnchorMethodCall)
+        sessionManagerChannel.setMethodCallHandler(whenSessionIdle(onSessionMethodCall))
+        objectManagerChannel.setMethodCallHandler(whenSessionIdle(onObjectMethodCall))
+        anchorManagerChannel.setMethodCallHandler(whenSessionIdle(onAnchorMethodCall))
 
         //Original visualizer: com.google.ar.sceneform.ux.R.raw.sceneform_footprint
 
@@ -703,82 +726,132 @@ internal class AndroidARView(
     }
 
     fun onResume() {
-        // Create session if there is none
-        if (arSceneView.session == null) {
-            Log.d(TAG, "ARSceneView session is null. Trying to initialize")
-            try {
-                var session: Session?
-                if (ArCoreApk.getInstance().requestInstall(activity, mUserRequestedInstall) ==
-                    ArCoreApk.InstallStatus.INSTALL_REQUESTED
-                ) {
-                    Log.d(TAG, "Install of ArCore APK requested")
-                    session = null
-                } else {
-                    session = Session(activity)
-                }
-
-                if (session == null) {
-                    // Ensures next invocation of requestInstall() will either return
-                    // INSTALLED or throw an exception.
-                    mUserRequestedInstall = false
-                    return
-                } else {
-                    val config = Config(session)
-                    config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                    config.focusMode = Config.FocusMode.AUTO
-                    // Enable Geospatial mode here
-                    config.geospatialMode = Config.GeospatialMode.ENABLED
-                    // Optional: Enabling cloud anchors if needed
-                    config.cloudAnchorMode = Config.CloudAnchorMode.ENABLED
-
-                    session.configure(config)
-                    arSceneView.setupSession(session)
-                }
-            } catch (ex: UnavailableUserDeclinedInstallationException) {
-                // Display an appropriate message to the user zand return gracefully.
-                Toast.makeText(
-                    activity,
-                    "TODO: handle exception " + ex.localizedMessage,
-                    Toast.LENGTH_LONG
-                )
-                    .show()
-                return
-            } catch (ex: UnavailableArcoreNotInstalledException) {
-                Toast.makeText(activity, "Please install ARCore", Toast.LENGTH_LONG).show()
-                return
-            } catch (ex: UnavailableApkTooOldException) {
-                Toast.makeText(activity, "Please update ARCore", Toast.LENGTH_LONG).show()
-                return
-            } catch (ex: UnavailableSdkTooOldException) {
-                Toast.makeText(activity, "Please update this app", Toast.LENGTH_LONG).show()
-                return
-            } catch (ex: UnavailableDeviceNotCompatibleException) {
-                Toast.makeText(activity, "This device does not support AR", Toast.LENGTH_LONG)
-                    .show()
-                return
-            } catch (e: Exception) {
-                Toast.makeText(activity, "Failed to create AR session", Toast.LENGTH_LONG).show()
-                return
+        addSessionStep {
+            when {
+                arSceneView.session != null -> resumeSession()
+                requestArCoreInstall() -> createSession()
+                else -> noSessionTask
             }
-        }
-
-        try {
-            // Only one session can use the camera
-            cameraReleased.await(5, TimeUnit.SECONDS)
-            arSceneView.resume()
-        } catch (ex: CameraNotAvailableException) {
-            Log.d(TAG, "Unable to get camera" + ex)
-            activity.finish()
-            return
-        } catch (e: Exception) {
-            return
         }
     }
 
     fun onPause() {
         hideAnimatedGuide()
-        arSceneView.pause()
+        addSessionStep {
+            arSceneView.pauseAsync { pause -> thread(name = "ARSessionPause") { pause.run() } }
+        }
     }
+
+    // Runs [step] on the main thread, once the steps before it are done. Most of a step happens in
+    // the background, since creating a session and opening the camera would freeze the app
+    private fun addSessionStep(step: () -> CompletableFuture<Void>) {
+        val task = sessionTask
+            .handle<Void> { _, _ -> null } // A step that failed doesn't stop the ones after it
+            .thenComposeAsync({ if (isDisposed) noSessionTask else step() }, mainExecutor)
+        sessionTask = task
+        task.whenCompleteAsync({ _, _ ->
+            while (sessionTask.isDone && waitingCalls.isNotEmpty()) waitingCalls.removeFirst()()
+        }, mainExecutor)
+    }
+
+    // Returns whether ARCore is installed. If it isn't, this asks the user to install it
+    private fun requestArCoreInstall(): Boolean {
+        try {
+            if (ArCoreApk.getInstance().requestInstall(activity, mUserRequestedInstall) ==
+                ArCoreApk.InstallStatus.INSTALLED
+            ) {
+                return true
+            }
+            Log.d(TAG, "Install of ArCore APK requested")
+            // Ensures next invocation of requestInstall() will either return
+            // INSTALLED or throw an exception.
+            mUserRequestedInstall = false
+        } catch (e: Exception) {
+            showSessionError(e)
+        }
+        return false
+    }
+
+    private fun createSession(): CompletableFuture<Void> {
+        Log.d(TAG, "ARSceneView session is null. Trying to initialize")
+        val created = CompletableFuture.supplyAsync({
+            val session = Session(activity)
+            val config = Config(session)
+            config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
+            config.focusMode = Config.FocusMode.AUTO
+            // Enable Geospatial mode here
+            config.geospatialMode = Config.GeospatialMode.ENABLED
+            // Optional: Enabling cloud anchors if needed
+            config.cloudAnchorMode = Config.CloudAnchorMode.ENABLED
+
+            session.configure(config)
+            session
+        }, { create -> thread(name = "ARSessionCreate") { create.run() } })
+
+        return created.handleAsync({ session, throwable ->
+            if (throwable != null) {
+                showSessionError(throwable)
+                noSessionTask
+            } else if (isDisposed) {
+                // Closed before it was ever resumed, so it doesn't have the camera
+                thread(name = "ARSessionClose") { session.close() }
+                noSessionTask
+            } else {
+                arSceneView.setupSession(session)
+                resumeSession()
+            }
+        }, mainExecutor).thenCompose { it }
+    }
+
+    private fun showSessionError(throwable: Throwable) {
+        Log.d(TAG, "Unable to create the AR session: $throwable")
+        if (isDisposed) return
+        val message = when (val cause = (throwable as? CompletionException)?.cause ?: throwable) {
+            is UnavailableUserDeclinedInstallationException ->
+                "TODO: handle exception " + cause.localizedMessage
+            is UnavailableArcoreNotInstalledException -> "Please install ARCore"
+            is UnavailableApkTooOldException -> "Please update ARCore"
+            is UnavailableSdkTooOldException -> "Please update this app"
+            is UnavailableDeviceNotCompatibleException -> "This device does not support AR"
+            else -> "Failed to create AR session"
+        }
+        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun resumeSession(): CompletableFuture<Void> {
+        val lastCameraReleased = lastCameraReleased
+        val resumed = arSceneView.resumeAsync { resume ->
+            thread(name = "ARSessionResume") {
+                lastCameraReleased.await(5, TimeUnit.SECONDS)
+                resume.run()
+            }
+        }
+        resumed.whenCompleteAsync({ _, throwable ->
+            if (throwable != null) {
+                Log.d(TAG, "Unable to resume the AR session: $throwable")
+                val causes = generateSequence(throwable) { it.cause }
+                if (!isDisposed && causes.any { it is CameraNotAvailableException }) activity.finish()
+            }
+        }, mainExecutor)
+        return resumed
+    }
+
+    // Holds calls back during a session step, since the session can't be used until it is done
+    private fun whenSessionIdle(handler: MethodChannel.MethodCallHandler) =
+        MethodChannel.MethodCallHandler { call, result ->
+            if (sessionTask.isDone && waitingCalls.isEmpty()) {
+                handler.onMethodCall(call, result)
+            } else {
+                waitingCalls.add {
+                    // Flutter only catches exceptions of calls that are handled right away
+                    try {
+                        handler.onMethodCall(call, result)
+                    } catch (e: RuntimeException) {
+                        result.error("error", e.message, Log.getStackTraceString(e))
+                    }
+                }
+            }
+        }
 
     private fun hideAnimatedGuide() {
         // hide instructions view if no longer required
@@ -792,11 +865,6 @@ internal class AndroidARView(
     fun onDestroy() {
         val session = arSceneView.session
         try {
-            if (session != null) {
-                for (anchor in session.allAnchors) {
-                    anchor?.detach()
-                }
-            }
 //            cloudAnchorHandler.dispose();
             // The listeners are only there once the app has initialized the view
             if (this::sceneUpdateListener.isInitialized) {
@@ -808,24 +876,27 @@ internal class AndroidARView(
         } catch (e: Exception) {
             e.printStackTrace();
         }
-        if (session != null) closeInBackground(session)
+        closeInBackground(session)
     }
 
-    private fun closeInBackground(session: Session) {
-        val released = CountDownLatch(1)
-        cameraReleased = released
-        thread(name = "ARSessionClose") {
-            try {
-                session.pause()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                released.countDown()
-            }
-            try {
-                session.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
+    private fun closeInBackground(session: Session?) {
+        val cameraReleased = cameraReleased
+        // A view can be disposed of while its camera is still opening
+        sessionTask.whenComplete { _, _ ->
+            thread(name = "ARSessionClose") {
+                try {
+                    session?.pause()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    cameraReleased.countDown()
+                }
+                try {
+                    session?.allAnchors?.forEach { it.detach() }
+                    session?.close()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             }
         }
     }
