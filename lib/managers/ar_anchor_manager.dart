@@ -175,6 +175,8 @@ class ARAnchorManager {
   }
 
   /// Try to download anchor with the given ID from the Google Cloud Anchor API and add it to the scene
+  ///
+  /// Returns whether that succeeded. The platform keeps trying until it recognizes the surroundings of the anchor, so this may take long or never return
   Future<bool?> downloadAnchor(String cloudanchorid) async {
     if (debug) {
       print("TRYING TO DOWNLOAD ANCHOR WITH ID " + cloudanchorid);

@@ -449,9 +449,11 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 }
                 break
             case "downloadAnchor":
-                if let anchorId = arguments!["cloudanchorid"] as? String {
+                if let anchorId = arguments!["cloudanchorid"] as? String, let cloudAnchorHandler = cloudAnchorHandler {
                     print("---------------- RESOLVING INITIATED ------------------")
-                    cloudAnchorHandler?.resolveCloudAnchor(anchorId: anchorId, listener: cloudAnchorDownloadedListener(parent: self))
+                    cloudAnchorHandler.resolveCloudAnchor(anchorId: anchorId, listener: cloudAnchorDownloadedListener(parent: self, result: result))
+                } else {
+                    result(false)
                 }
                 break
             default:
@@ -937,15 +939,19 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
         }
     }
 
+    // Replies to [result] whether the anchor could be downloaded
     private class cloudAnchorDownloadedListener: CloudAnchorListener {
         private weak var parent: IosARView? // Owns this listener through its cloudAnchorHandler
+        private let result: FlutterResult
         
-        init(parent: IosARView) {
+        init(parent: IosARView, result: @escaping FlutterResult) {
             self.parent = parent
+            self.result = result
         }
         
         func onCloudTaskComplete(anchorName: String?, anchor: GARAnchor?) {
             guard let parent = parent else { return }
+            result(anchor?.cloudState == GARCloudAnchorState.success)
             if let cloudState = anchor?.cloudState {
                 if (cloudState == GARCloudAnchorState.success) {
                     let newAnchor = ARAnchor(transform: anchor!.transform)

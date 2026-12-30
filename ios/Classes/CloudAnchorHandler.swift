@@ -43,6 +43,7 @@ class CloudAnchorHandler: NSObject, GARSessionDelegate {
             pendingAnchors[newAnchor] = (nil, listener)
         } catch {
             print(error)
+            listener?.onCloudTaskComplete(anchorName: nil, anchor: nil)
         }
         
     }

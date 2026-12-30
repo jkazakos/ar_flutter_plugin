@@ -611,12 +611,13 @@ internal class AndroidARView(
 
                     "downloadAnchor" -> {
                         val anchorId: String? = call.argument<String>("cloudanchorid")
-                        //Log.d(TAG, "---------------- RESOLVING INITIATED ------------------")
-                        anchorId?.let {
+                        if (anchorId != null) {
                             cloudAnchorHandler.resolveCloudAnchor(
                                 anchorId,
-                                cloudAnchorDownloadedListener()
+                                cloudAnchorDownloadedListener(result)
                             )
+                        } else {
+                            result.success(false)
                         }
                     }
 
@@ -1502,7 +1503,9 @@ internal class AndroidARView(
         }
     }
 
-    private inner class cloudAnchorDownloadedListener : CloudAnchorHandler.CloudAnchorListener {
+    // Replies to [result] whether the anchor could be downloaded
+    private inner class cloudAnchorDownloadedListener(private val result: MethodChannel.Result) :
+        CloudAnchorHandler.CloudAnchorListener {
         override fun onCloudTaskComplete(
             anchorName: String?,
             anchor: Anchor?,
@@ -1516,6 +1519,7 @@ internal class AndroidARView(
                     "onError",
                     listOf("Error downloading anchor, state $cloudState")
                 )
+                result.success(false)
                 return
             }
             //Log.d(TAG, "---------------- RESOLVING SUCCESSFUL ------------------")
@@ -1527,11 +1531,14 @@ internal class AndroidARView(
 
             newAnchorNode.setParent(arSceneView.scene)
 
+            val serializedAnchor = serializeAnchor(newAnchorNode, anchor, cloudAnchorId)
+            result.success(true)
+
             Log.i(TAG, "Invoke method onAnchorDownloadSuccess")
 
             anchorManagerChannel.invokeMethod(
                 "onAnchorDownloadSuccess",
-                serializeAnchor(newAnchorNode, anchor, cloudAnchorId),
+                serializedAnchor,
                 object : MethodChannel.Result {
                     override fun success(result: Any?) {
                         Log.d(TAG, "setting name to anchor node " + cloudAnchorId)
