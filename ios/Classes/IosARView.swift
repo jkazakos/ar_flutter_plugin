@@ -526,7 +526,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     sessionManagerChannel.invokeMethod(
                         "onError",
                         arguments: [
-                            "Error generating JWT, have you added cloudAnchorKey.json into the example/ios/Runner directory?"
+                            "Error generating JWT, have you added cloudAnchorKey.json to the Runner target of your app?"
                         ])
                 }
             } else {

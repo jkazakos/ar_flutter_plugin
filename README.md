@@ -63,32 +63,109 @@ If you have problems with permissions on iOS (e.g. with the camera view not show
   end
 ```
 
-### Example Applications
+## Usage
 
-To try out the plugin, it is best to have a look at one of the following examples implemented in the `Example` app:
+This page places a model wherever the user taps on a detected plane:
 
-| Example Name                   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Link to Code                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Debug Options                  | Simple AR scene with toggles to visualize the world origin, feature points and tracked planes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | [Debug Options Code](example/lib/examples/debugoptionsexample.dart)                        |
-| Local & Online Objects         | AR scene with buttons to place GLTF objects from the flutter asset folders, GLB objects from the internet, or a GLB object from the app's Documents directory at a given position, rotation and scale. Additional buttons allow to modify scale, position and orientation with regard to the world origin after objects have been placed.                                                                                                                                                                                                                                                                | [Local & Online Objects Code](example/lib/examples/localandwebobjectsexample.dart)         |
-| Objects & Anchors on Planes    | AR Scene in which tapping on a plane creates an anchor with a 3D model attached to it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [Objects & Anchors on Planes Code](example/lib/examples/objectsonplanesexample.dart)       |
-| Object Transformation Gestures | Same as Objects & Anchors on Planes example, but objects can be panned and rotated using gestures after being placed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | [Object Transformation Gestures Code](example/lib/examples/objectgesturesexample.dart)     |
-| Screenshots                    | Same as Objects & Anchors on Planes Example, but the snapshot function is used to take screenshots of the AR Scene                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | [Screenshots Code](example/lib/examples/screenshotexample.dart)                            |
-| Cloud Anchors                  | AR Scene in which objects can be placed, uploaded and downloaded, thus creating an interactive AR experience that can be shared between multiple devices. Currently, the example allows to upload the last placed object along with its anchor and download all anchors within a radius of 100m along with all the attached objects (independent of which device originally placed the objects). As sharing the objects is done by using the Google Cloud Anchor Service and Firebase, this requires some additional setup, please read [Getting Started with cloud anchors](cloudAnchorSetup.md)        | [Cloud Anchors Code](example/lib/examples/cloudanchorexample.dart)                         |
-| External Object Management     | Similar to the Cloud Anchors example, but contains UI to choose between different models. Rather than being hard-coded, an external database (Firestore) is used to manage the available models. As sharing the objects is done by using the Google Cloud Anchor Service and Firebase, this requires some additional setup, please read [Getting Started with cloud anchors](cloudAnchorSetup.md). Also make sure that in your Firestore database, the collection "models" contains some entries with the fields "name", "image", and "uri", where "uri" points to the raw file of a model in GLB format | [External Model Management Code](example/lib/examples/externalmodelmanagementexample.dart) |
+```dart
+import 'package:ar_flutter_plugin/ar_flutter_plugin.dart';
+import 'package:ar_flutter_plugin/datatypes/config_planedetection.dart';
+import 'package:ar_flutter_plugin/datatypes/hittest_result_types.dart';
+import 'package:ar_flutter_plugin/datatypes/node_types.dart';
+import 'package:ar_flutter_plugin/managers/ar_anchor_manager.dart';
+import 'package:ar_flutter_plugin/managers/ar_location_manager.dart';
+import 'package:ar_flutter_plugin/managers/ar_object_manager.dart';
+import 'package:ar_flutter_plugin/managers/ar_session_manager.dart';
+import 'package:ar_flutter_plugin/models/ar_anchor.dart';
+import 'package:ar_flutter_plugin/models/ar_hittest_result.dart';
+import 'package:ar_flutter_plugin/models/ar_node.dart';
+import 'package:flutter/widgets.dart';
 
-## Plugin Architecture
+class ArPage extends StatefulWidget {
+  const ArPage({super.key});
 
-This is a rough sketch of the architecture the plugin implements:
-<div align="center">
-  <img
-    src="AR_Plugin_Architecture_highlevel.svg"
-    alt="Plugin Architecture"
-    width="500px"
-    style="border-radius: 10px; border: 1px solid #333;"
-  />
-  <br />
-  <br />
+  @override
+  State<ArPage> createState() => _ArPageState();
+}
+
+class _ArPageState extends State<ArPage> {
+  ARSessionManager? _session;
+  late ARObjectManager _objects;
+  late ARAnchorManager _anchors;
+
+  @override
+  void dispose() {
+    _session?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ARView(
+    onARViewCreated: _onARViewCreated,
+    planeDetectionConfig: PlaneDetectionConfig.horizontalAndVertical,
+  );
+
+  void _onARViewCreated(
+    ARSessionManager session,
+    ARObjectManager objects,
+    ARAnchorManager anchors,
+    ARLocationManager location,
+  ) {
+    _session = session;
+    _objects = objects;
+    _anchors = anchors;
+
+    session.onPlaneOrPointTap = _onTap;
+    session.onInitialize();
+    objects.onInitialize();
+  }
+
+  Future<void> _onTap(List<ARHitTestResult> hits) async {
+    final planes = hits.where((hit) => hit.type == ARHitTestResultType.plane);
+    if (planes.isEmpty) return;
+
+    final anchor = ARPlaneAnchor(transformation: planes.first.worldTransform);
+    if (await _anchors.addAnchor(anchor) != true) return;
+
+    // The model must be listed in the assets of your pubspec.yaml
+    final node = ARNode(type: NodeType.localGLB, uri: 'assets/model.glb');
+    await _objects.addNode(node, anchor: anchor);
+  }
+}
+```
+
+[`NodeType`](lib/datatypes/node_types.dart) lists the other places a model can be loaded from.
+
+### Geospatial anchors
+
+Geospatial anchors use the [ARCore Geospatial API](https://developers.google.com/ar/develop/geospatial), which needs a Google Cloud project with the ARCore API enabled and access to the device's location:
+
+- **Android:** authorize your app as described in [Google's guide](https://developers.google.com/ar/develop/authorization?platform=java)
+- **iOS:** add a `.env` file with your API key as `GOOGLE_MAPS_KEY=...` to the assets of your `pubspec.yaml`
+
+Call `initGeoSpatialMode` after `onInitialize`, then place the anchor and attach a node to it:
+
+```dart
+await _anchors.initGeoSpatialMode();
+
+// Latitude, longitude, altitude, name and rotation (quaternion x, y, z, w)
+final anchor = await _anchors.placeGeospatial(
+  latitude, longitude, altitude, 'my-anchor', 0, 0, 0, 1,
+);
+await _objects.addNode(node, anchor: anchor);
+```
+
+`placeGeospatial` throws a `PlatformException` with the code `EARTH_NOT_TRACKING` until the device has found its position, so try again after a moment.
+
+### Cloud anchors
+
+Cloud anchors share a position between devices. See [Getting Started with Cloud Anchors](cloudAnchorSetup.md) for the setup, then use `initGoogleCloudAnchorMode`, `uploadAnchor` and `downloadAnchor` of `ARAnchorManager`.
+
+## Architecture
+
+<p align="center">
+  <img src="AR_Plugin_Architecture_highlevel.svg" alt="The app uses the ARView widget and the AR managers, which talk to ARCore and Sceneform on Android and to ARKit and SceneKit on iOS" width="500">
+</p>
 
 ## Contributing
 
