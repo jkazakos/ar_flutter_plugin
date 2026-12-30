@@ -3,6 +3,7 @@ package io.carius.lars.ar_flutter_plugin
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.opengl.GLES20
@@ -328,7 +329,7 @@ internal class AndroidARView(
                     }
 
                     "dispose" -> {
-                        dispose()
+                        close()
                         result.success(null)
                     }
 
@@ -630,8 +631,17 @@ internal class AndroidARView(
         return container
     }
 
+    // Called by Flutter, once the view is off the screen
     override fun dispose() {
-        // Flutter also disposes views that the app has already disposed with ARSessionManager.dispose
+        close()
+        // The container can stay in memory, see where it is created. Without this it would keep the
+        // context of its virtual display too, which has its own resources and system services
+        container.onFocusChangeListener = null
+        (viewContext as? MutableContextWrapper)?.baseContext = activity.applicationContext
+    }
+
+    // Also called for ARSessionManager.dispose, while the view can still be on the screen
+    private fun close() {
         if (isDisposed) return
         isDisposed = true
         // Destroy AR session
