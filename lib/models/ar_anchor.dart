@@ -156,8 +156,6 @@ ARGeospatialAnchor aRGeospatialAnchorFromJson(Map json) {
 
 /// Serializes an [ARGeospatialAnchor]
 Map<String, dynamic> aRGeospatialAnchorToJson(ARGeospatialAnchor instance) {
-  print(
-      "Called aRGeospatialAnchorToJson with type: ${instance.type}, name: ${instance.name}, latitude: ${instance.latitude}, longitude: ${instance.longitude}, altitude: ${instance.altitude}, qx: ${instance.qx}, qy: ${instance.qy}, qz: ${instance.qz}, qw: ${instance.qw}");
   return <String, dynamic>{
     'type': instance.type.index, // Use index for enum
     'name': instance.name,
