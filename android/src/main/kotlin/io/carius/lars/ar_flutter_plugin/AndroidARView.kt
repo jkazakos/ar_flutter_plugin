@@ -1394,18 +1394,12 @@ internal class AndroidARView(
 
     private fun addPlaneAnchor(transform: ArrayList<Double>, name: String): Boolean {
         return try {
-            val position = floatArrayOf(
-                deserializeMatrix4(transform).second.x,
-                deserializeMatrix4(transform).second.y,
-                deserializeMatrix4(transform).second.z
+            val (_, position, rotation) = deserializeMatrix4(transform)
+            val pose = Pose(
+                floatArrayOf(position.x, position.y, position.z),
+                floatArrayOf(rotation.x, rotation.y, rotation.z, rotation.w)
             )
-            val rotation = floatArrayOf(
-                deserializeMatrix4(transform).third.x,
-                deserializeMatrix4(transform).third.y,
-                deserializeMatrix4(transform).third.z,
-                deserializeMatrix4(transform).third.w
-            )
-            val anchor: Anchor = arSceneView.session!!.createAnchor(Pose(position, rotation))
+            val anchor: Anchor = arSceneView.session!!.createAnchor(pose)
             val anchorNode = AnchorNode(anchor)
             anchorNode.name = name
             anchorNode.setParent(arSceneView.scene)
