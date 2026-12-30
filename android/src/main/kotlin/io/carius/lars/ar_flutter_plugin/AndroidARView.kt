@@ -1461,8 +1461,8 @@ internal class AndroidARView(
         anchorNode?.let {
             // Remove corresponding anchor from tracking
             anchorNode.anchor?.detach()
-            // Remove children
-            for (node in anchorNode.children) {
+            // Remove children, going through a copy because this changes the list
+            for (node in anchorNode.children.toList()) {
                 if (transformationSystem.selectedNode?.name == node.name) {
                     transformationSystem.selectNode(null)
                     keepNodeSelected = true
