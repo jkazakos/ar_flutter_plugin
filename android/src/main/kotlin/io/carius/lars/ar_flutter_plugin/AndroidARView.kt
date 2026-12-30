@@ -329,9 +329,10 @@ internal class AndroidARView(
 
                     "dispose" -> {
                         dispose()
+                        result.success(null)
                     }
 
-                    else -> {}
+                    else -> result.notImplemented()
                 }
             }
         }
@@ -343,6 +344,7 @@ internal class AndroidARView(
                     "init" -> {
                         // objectManagerChannel.invokeMethod("onError", listOf("ObjectTEST from
                         // Android"))
+                        result.success(null)
                     }
 
                     "addNode" -> {
@@ -419,12 +421,9 @@ internal class AndroidARView(
                                 transformationSystem.selectNode(null)
                                 keepNodeSelected = true
                             }
-                            val node = arSceneView.scene.findByName(nodeName)
-                            node?.let {
-                                node.setParent(null)
-                                result.success(null)
-                            }
+                            arSceneView.scene.findByName(nodeName)?.setParent(null)
                         }
+                        result.success(null)
                     }
 
                     "transformationChanged" -> {
@@ -434,12 +433,12 @@ internal class AndroidARView(
                         nodeName?.let { name ->
                             newTransformation?.let { transform ->
                                 transformNode(name, transform)
-                                result.success(null)
                             }
                         }
+                        result.success(null)
                     }
 
-                    else -> {}
+                    else -> result.notImplemented()
                 }
             }
         }
@@ -570,6 +569,7 @@ internal class AndroidARView(
                                 listOf("Error initializing cloud anchor mode: Session is null")
                             )
                         }
+                        result.success(null)
                     }
 
                     "initGeospatialMode" -> {
@@ -589,25 +589,24 @@ internal class AndroidARView(
                                 listOf("Error initializing cloud anchor mode: Session is null")
                             )
                         }
+                        result.success(null)
                     }
 
                     "uploadAnchor" -> {
                         val anchorName: String? = call.argument<String>("name")
                         val ttl: Int? = call.argument<Int>("ttl")
-                        anchorName?.let {
-                            val anchorNode = arSceneView.scene.findByName(anchorName) as AnchorNode?
-                            if (ttl != null) {
-                                cloudAnchorHandler.hostCloudAnchorWithTtl(
-                                    anchorName,
-                                    anchorNode!!.anchor,
-                                    cloudAnchorUploadedListener(),
-                                    ttl
-                                )
-                            }
-                            //Log.d(TAG, "---------------- HOSTING INITIATED ------------------")
+                        val anchor = (arSceneView.scene.findByName(anchorName) as AnchorNode?)?.anchor
+                        if (anchorName != null && anchor != null && ttl != null) {
+                            cloudAnchorHandler.hostCloudAnchorWithTtl(
+                                anchorName,
+                                anchor,
+                                cloudAnchorUploadedListener(),
+                                ttl
+                            )
                             result.success(true)
+                        } else {
+                            result.success(false)
                         }
-
                     }
 
                     "downloadAnchor" -> {
@@ -621,7 +620,7 @@ internal class AndroidARView(
                         }
                     }
 
-                    else -> {}
+                    else -> result.notImplemented()
                 }
             }
         }
@@ -848,7 +847,8 @@ internal class AndroidARView(
     // Holds calls back during a session step, since the session can't be used until it is done
     private fun whenSessionIdle(handler: MethodChannel.MethodCallHandler) =
         MethodChannel.MethodCallHandler { call, result ->
-            if (sessionTask.isDone && waitingCalls.isEmpty()) {
+            // Closing the view doesn't use the session, and drops the calls that are still waiting
+            if (call.method == "dispose" || (sessionTask.isDone && waitingCalls.isEmpty())) {
                 handler.onMethodCall(call, result)
             } else {
                 waitingCalls.add {

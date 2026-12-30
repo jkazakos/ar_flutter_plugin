@@ -189,7 +189,6 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 }
             case "dispose":
                 onDispose(result)
-                result(nil)
                 break
             default:
                 result(FlutterMethodNotImplemented)
@@ -215,6 +214,8 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     addNode(dict_node: dict_node, dict_anchor: dict_anchor).sink(receiveCompletion: {completion in }, receiveValue: { val in
                            result(val)
                         }).store(in: &self.cancellableCollection)
+                } else {
+                    result(false)
                 }
                 break
             case "addNodeToGeospatialAnchor":
@@ -239,12 +240,13 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     resolvePendingNodes(where: { $0.node.name == name }, attachTo: nil)
                     sceneView.scene.rootNode.childNode(withName: name, recursively: true)?.removeFromParentNode()
                 }
+                result(nil)
                 break
             case "transformationChanged":
                 if let name = arguments!["name"] as? String, let transform = arguments!["transformation"] as? Array<NSNumber> {
                     transformNode(name: name, transform: transform)
-                    result(nil)
                 }
+                result(nil)
                 break
             default:
                 result(FlutterMethodNotImplemented)
@@ -431,7 +433,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                 } else {
                     sessionManagerChannel.invokeMethod("onError", arguments: ["Error initializing Google AR Session"])
                 }
-
+                result(nil)
                 break
             case "uploadAnchor":
                 if let anchorName = arguments!["name"] as? String, let anchor = anchorCollection[anchorName] {
@@ -441,8 +443,10 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
                     } else {
                         cloudAnchorHandler?.hostCloudAnchor(anchorName: anchorName, anchor: anchor, listener: cloudAnchorUploadedListener(parent: self))
                     }
+                    result(true)
+                } else {
+                    result(false)
                 }
-                result(true)
                 break
             case "downloadAnchor":
                 if let anchorId = arguments!["cloudanchorid"] as? String {
@@ -568,6 +572,7 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
 
         // Update session configuration
         self.sceneView.session.run(configuration)
+        result(nil)
     }
 
     func renderer(_ renderer: SCNSceneRenderer, didAdd node: SCNNode, for anchor: ARAnchor) {
