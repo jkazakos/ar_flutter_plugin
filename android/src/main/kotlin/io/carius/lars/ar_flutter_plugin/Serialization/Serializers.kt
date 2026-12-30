@@ -45,16 +45,14 @@ fun serializePoseWithScale(pose: Pose, scale: Vector3): DoubleArray {
     // copy into double Array
     val serializedPoseDouble = DoubleArray(serializedPose.size)
     for (i in serializedPose.indices) {
-        serializedPoseDouble[i] = serializedPose[i].toDouble()
-        if (i == 0 || i == 4 || i == 8){
-            serializedPoseDouble[i] = serializedPoseDouble[i] * scale.x
+        // The matrix is stored column by column, and the first three columns are the scaled axes
+        val columnScale = when (i / 4) {
+            0 -> scale.x
+            1 -> scale.y
+            2 -> scale.z
+            else -> 1f
         }
-        if (i == 1 || i == 5 || i == 9){
-            serializedPoseDouble[i] = serializedPoseDouble[i] * scale.y
-        }
-        if (i == 2 || i == 7 || i == 10){
-            serializedPoseDouble[i] = serializedPoseDouble[i] * scale.z
-        }
+        serializedPoseDouble[i] = serializedPose[i].toDouble() * columnScale
     }
     return serializedPoseDouble
 }
