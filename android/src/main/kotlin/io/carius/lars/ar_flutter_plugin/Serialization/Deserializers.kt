@@ -10,7 +10,6 @@ fun deserializeTransformation(transformation: Any?): ArrayList<Double> {
 fun deserializeMatrix4(transform: ArrayList<Double>): Triple<Vector3, Vector3, Quaternion> {
   val scale = Vector3()
   val position = Vector3()
-  val rotation: Quaternion
 
   // Get the scale by calculating the length of each 3-dimensional column vector of the
   // transformation matrix
@@ -79,16 +78,7 @@ fun deserializeMatrix4(transform: ArrayList<Double>): Triple<Vector3, Vector3, Q
     z = 0.25 * scalefactor
   }
 
-  val inputRotation = Quaternion(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat())
-
-  // Rotate by an additional 180 degrees around z and y to compensate for the different model
-  // coordinate system definition used in Sceneform (in comparison to Scenekit and the definition
-  // used for the Flutter API of this plugin)
-  val correction_z = Quaternion(0.0f, 0.0f, 1.0f, 180f)
-  val correction_y = Quaternion(0.0f, 1.0f, 0.0f, 180f)
-
-  // Calculate resulting rotation quaternion by multiplying input and corrections
-  rotation = Quaternion.multiply(Quaternion.multiply(inputRotation, correction_y), correction_z)
+  val rotation = Quaternion(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat())
 
   return Triple(scale, position, rotation)
 }
