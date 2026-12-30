@@ -44,6 +44,8 @@ class ArModelBuilder {
     // own only until the next garbage collection
     private val assetModels = HashMap<String, CompletableFuture<ModelRenderable>>()
 
+    private var featurePointCube: CompletableFuture<ModelRenderable>? = null
+
     // Loads a gltf or glb model in the Flutter assets folder, or returns it if it is already loaded.
     // Must be called on the main thread
     fun loadAssetModel(context: Context, assetKey: String, sourceType: RenderableSource.SourceType): CompletableFuture<ModelRenderable> {
@@ -92,19 +94,20 @@ class ArModelBuilder {
             }
         }
 
-    // Creates feature point node
-    fun makeFeaturePointNode(context: Context, xPos: Float, yPos: Float, zPos: Float): Node {
-        val featurePoint = Node()                 
-        var cubeRenderable: ModelRenderable? = null      
-        MaterialFactory.makeOpaqueWithColor(context, Color(android.graphics.Color.YELLOW))
-        .thenAccept { material ->
-            val vector3 = Vector3(0.01f, 0.01f, 0.01f)
-            cubeRenderable = ShapeFactory.makeCube(vector3, Vector3(xPos, yPos, zPos), material)
-            cubeRenderable?.isShadowCaster = false
-            cubeRenderable?.isShadowReceiver = false
-        }
-        featurePoint.renderable = cubeRenderable
+    // Creates feature point node. All of them share the same cube
+    fun makeFeaturePointNode(context: Context): Node {
+        val cube = featurePointCube
+            ?: MaterialFactory.makeOpaqueWithColor(context, Color(android.graphics.Color.YELLOW))
+                .thenApply { material ->
+                    ShapeFactory.makeCube(Vector3(0.01f, 0.01f, 0.01f), Vector3.zero(), material).apply {
+                        isShadowCaster = false
+                        isShadowReceiver = false
+                    }
+                }
+                .also { featurePointCube = it }
 
+        val featurePoint = Node()
+        cube.thenAccept { featurePoint.renderable = it }
         return featurePoint
     }
 

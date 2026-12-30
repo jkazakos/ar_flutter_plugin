@@ -35,7 +35,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
 import java.io.ByteArrayOutputStream
-import java.nio.FloatBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CountDownLatch
@@ -168,6 +167,7 @@ internal class AndroidARView(
     private var showAnimatedGuide = false
     private lateinit var animatedGuide: View
     private var pointCloudNode = Node()
+    private val featurePointNodes = ArrayList<Node>()
     private var worldOriginNode = Node()
 
     // Setting defaults
@@ -977,11 +977,6 @@ internal class AndroidARView(
             showFeaturePoints = true
         } else {
             showFeaturePoints = false
-            while (pointCloudNode.children?.size
-                ?: 0 > 0
-            ) {
-                pointCloudNode.children?.first()?.setParent(null)
-            }
             pointCloudNode.setParent(null)
         }
 
@@ -1085,32 +1080,7 @@ internal class AndroidARView(
         }
 
         if (showFeaturePoints) {
-            // remove points from last frame
-            while (pointCloudNode.children?.size
-                ?: 0 > 0
-            ) {
-                pointCloudNode.children?.first()?.setParent(null)
-            }
-            var pointCloud = arSceneView.arFrame?.acquirePointCloud()
-            // Access point cloud data (returns FloatBufferw with x,y,z coordinates and confidence
-            // value).
-            val points = pointCloud?.getPoints() ?: FloatBuffer.allocate(0)
-            // Check if there are any feature points
-            if (points.limit() / 4 >= 1) {
-                for (index in 0 until points.limit() / 4) {
-                    // Add feature point to scene
-                    val featurePoint =
-                        modelBuilder.makeFeaturePointNode(
-                            viewContext,
-                            points.get(4 * index),
-                            points.get(4 * index + 1),
-                            points.get(4 * index + 2)
-                        )
-                    featurePoint.setParent(pointCloudNode)
-                }
-            }
-            // Release resources
-            pointCloud?.release()
+            updateFeaturePoints()
         }
 
         if (keepNodeSelected && transformationSystem.selectedNode != null && transformationSystem.selectedNode!!.isTransforming) {
@@ -1127,6 +1097,31 @@ internal class AndroidARView(
             transformationSystem.selectNode(null)
         }
 
+    }
+
+    // Shows the feature points of the current frame. The nodes are used again on every frame, since
+    // creating them takes too long for that
+    private fun updateFeaturePoints() {
+        arSceneView.arFrame?.acquirePointCloud()?.use { pointCloud ->
+            // The x, y and z coordinates of each point, followed by its confidence value
+            val points = pointCloud.points
+            val count = points.limit() / 4
+            while (featurePointNodes.size < count) {
+                featurePointNodes.add(modelBuilder.makeFeaturePointNode(viewContext))
+            }
+            featurePointNodes.forEachIndexed { index, node ->
+                if (index < count) {
+                    node.localPosition = Vector3(
+                        points.get(4 * index),
+                        points.get(4 * index + 1),
+                        points.get(4 * index + 2)
+                    )
+                    node.setParent(pointCloudNode)
+                } else {
+                    node.setParent(null)
+                }
+            }
+        }
     }
 
     private fun addNode(
