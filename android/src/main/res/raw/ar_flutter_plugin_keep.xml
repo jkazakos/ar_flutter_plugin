@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sceneform looks up its ambient light by name, so resource shrinking would remove it as unused.
+     Without it, models are black on every side that faces away from the sun -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/sceneform_default_light_probe" />
