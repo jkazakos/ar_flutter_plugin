@@ -181,11 +181,16 @@ class IosARView: NSObject, FlutterPlatformView, ARSCNViewDelegate, UIGestureReco
             case "snapshot":
                 // call the SCNView Snapshot method and return the Image
                 let snapshotImage = sceneView.snapshot()
-                if let bytes = snapshotImage.pngData() {
-                    let data = FlutterStandardTypedData(bytes:bytes)
-                    result(data)
-                } else {
-                    result(nil)
+                // Encoding the image takes too long for the main thread
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let bytes = snapshotImage.pngData()
+                    DispatchQueue.main.async {
+                        if let bytes = bytes {
+                            result(FlutterStandardTypedData(bytes: bytes))
+                        } else {
+                            result(nil)
+                        }
+                    }
                 }
             case "dispose":
                 onDispose(result)

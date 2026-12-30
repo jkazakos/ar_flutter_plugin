@@ -35,7 +35,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.nio.FloatBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
@@ -298,34 +297,32 @@ internal class AndroidARView(
                             }
                         }
                         "snapshot" -> {
-                            var bitmap = Bitmap.createBitmap(arSceneView.width, arSceneView.height,
-                                    Bitmap.Config.ARGB_8888);
+                            val bitmap = Bitmap.createBitmap(arSceneView.width, arSceneView.height,
+                                    Bitmap.Config.ARGB_8888)
 
-
-                        // Create a handler thread to offload the processing of the image.
-                        var handlerThread = HandlerThread("PixelCopier");
-                        handlerThread.start();
+                        // Encoding the image takes too long for the main thread, so that is done on
+                        // this one too
+                        val handlerThread = HandlerThread("PixelCopier")
+                        handlerThread.start()
                         // Make the request to copy.
                         PixelCopy.request(arSceneView, bitmap, { copyResult: Int ->
-                            Log.d(TAG, "PIXELCOPY DONE")
-                            if (copyResult == PixelCopy.SUCCESS) {
-                                try {
-                                    val mainHandler = Handler(context.mainLooper)
-                                    val runnable = Runnable {
-                                        val stream = ByteArrayOutputStream()
-                                        bitmap.compress(Bitmap.CompressFormat.PNG, 90, stream)
-                                        val data = stream.toByteArray()
-                                        result.success(data)
-                                    }
-                                    mainHandler.post(runnable)
-                                } catch (e: IOException) {
-                                    result.error("e", e.message, e.stackTrace);
+                            val png = if (copyResult == PixelCopy.SUCCESS) {
+                                ByteArrayOutputStream().use { stream ->
+                                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, stream)
+                                    stream.toByteArray()
                                 }
                             } else {
-                                result.error("e", "failed to take screenshot", null);
+                                null
                             }
-                            handlerThread.quitSafely();
-                        }, Handler(handlerThread.looper));
+                            mainExecutor.execute {
+                                if (png != null) {
+                                    result.success(png)
+                                } else {
+                                    result.error("e", "failed to take screenshot", null)
+                                }
+                            }
+                            handlerThread.quitSafely()
+                        }, Handler(handlerThread.looper))
                     }
 
                     "dispose" -> {
