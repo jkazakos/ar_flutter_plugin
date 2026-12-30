@@ -32,6 +32,9 @@ class ARAnchorManager {
     }
   }
 
+  /// Stops listening to the platform, which would otherwise keep this manager in memory. [ARView] does this when it is removed
+  void detach() => _channel.setMethodCallHandler(null);
+
   /// Activates collaborative AR mode (using Google Cloud Anchors)
   initGoogleCloudAnchorMode() async {
     _channel.invokeMethod<bool>('initGoogleCloudAnchorMode', {});

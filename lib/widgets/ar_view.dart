@@ -164,6 +164,10 @@ class ARView extends StatefulWidget {
 
 class _ARViewState extends State<ARView> {
   PermissionStatus _cameraPermission = PermissionStatus.denied;
+
+  /// Detaches the managers of the current platform view
+  VoidCallback? _detachManagers;
+
   bool showPlatformType;
   String permissionPromptDescription;
   String permissionPromptButtonText;
@@ -179,6 +183,27 @@ class _ARViewState extends State<ARView> {
   void initState() {
     super.initState();
     initCameraPermission();
+  }
+
+  @override
+  void dispose() {
+    _detachManagers?.call();
+    super.dispose();
+  }
+
+  void _onARViewCreated(
+      ARSessionManager arSessionManager,
+      ARObjectManager arObjectManager,
+      ARAnchorManager arAnchorManager,
+      ARLocationManager arLocationManager) {
+    _detachManagers?.call();
+    _detachManagers = () {
+      arSessionManager.detach();
+      arObjectManager.detach();
+      arAnchorManager.detach();
+    };
+    widget.onARViewCreated(
+        arSessionManager, arObjectManager, arAnchorManager, arLocationManager);
   }
 
   initCameraPermission() async {
@@ -214,7 +239,7 @@ class _ARViewState extends State<ARView> {
             Expanded(
                 child: PlatformARView(Theme.of(context).platform).build(
                     context: context,
-                    arViewCreatedCallback: widget.onARViewCreated,
+                    arViewCreatedCallback: _onARViewCreated,
                     planeDetectionConfig: widget.planeDetectionConfig)),
           ]);
         }

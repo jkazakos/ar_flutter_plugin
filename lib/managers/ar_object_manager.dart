@@ -38,6 +38,9 @@ class ARObjectManager {
     }
   }
 
+  /// Stops listening to the platform, which would otherwise keep this manager in memory. [ARView] does this when it is removed
+  void detach() => _channel.setMethodCallHandler(null);
+
   Future<void> _platformCallHandler(MethodCall call) {
     if (debug) {
       print('_platformCallHandler call ${call.method} ${call.arguments}');

@@ -43,6 +43,9 @@ class ARSessionManager {
     }
   }
 
+  /// Stops listening to the platform, which would otherwise keep this manager in memory. [ARView] does this when it is removed
+  void detach() => _channel.setMethodCallHandler(null);
+
   /// Returns the camera pose in Matrix4 format with respect to the world coordinate system of the [ARView]
   Future<Matrix4?> getCameraPose() async {
     try {
