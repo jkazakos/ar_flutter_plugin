@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _permissions = MethodChannel('flutter.baseflow.com/permissions/methods');
 const _camera = 1;
+const _denied = 0;
 const _granted = 1;
 
 void main() {
@@ -70,6 +71,26 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     return isHandled;
   }
+
+  testWidgets('asks for the camera permission only when it is denied',
+      (tester) async {
+    await show(tester);
+    expect(find.byType(ElevatedButton), findsNothing);
+
+    permission.complete({_camera: _denied});
+    await tester.pumpAndSettle();
+    expect(find.byType(ElevatedButton), findsOneWidget);
+  });
+
+  testWidgets('can be removed before the permission reply arrives',
+      (tester) async {
+    await show(tester);
+    await tester.pumpWidget(const SizedBox());
+
+    permission.complete({_camera: _granted});
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('lets go of its managers when it is removed', (tester) async {
     final managers = await show(tester);

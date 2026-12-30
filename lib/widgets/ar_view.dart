@@ -163,7 +163,8 @@ class ARView extends StatefulWidget {
 }
 
 class _ARViewState extends State<ARView> {
-  PermissionStatus _cameraPermission = PermissionStatus.denied;
+  /// Null until the platform has replied
+  PermissionStatus? _cameraPermission;
 
   /// Detaches the managers of the current platform view
   VoidCallback? _detachManagers;
@@ -212,6 +213,7 @@ class _ARViewState extends State<ARView> {
 
   requestCameraPermission() async {
     final cameraPermission = await Permission.camera.request();
+    if (!mounted) return;
     setState(() {
       _cameraPermission = cameraPermission;
     });
@@ -222,6 +224,7 @@ class _ARViewState extends State<ARView> {
     if (cameraPermission == PermissionStatus.permanentlyDenied) {
       openAppSettings();
     }
+    if (!mounted) return;
     setState(() {
       _cameraPermission = cameraPermission;
     });
@@ -230,6 +233,8 @@ class _ARViewState extends State<ARView> {
   @override
   build(BuildContext context) {
     switch (_cameraPermission) {
+      case null:
+        return const SizedBox.expand();
       case (PermissionStatus
           .limited): //iOS-specific: permissions granted for this specific application
       case (PermissionStatus.granted):
