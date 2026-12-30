@@ -53,9 +53,9 @@ class ARObjectManager {
         case 'onNodeTap':
           if (onNodeTap != null) {
             final tappedNodes = call.arguments as List<dynamic>;
-            onNodeTap!(tappedNodes
-                .map((tappedNode) => tappedNode.toString())
-                .toList());
+            onNodeTap!(
+              tappedNodes.map((tappedNode) => tappedNode.toString()).toList(),
+            );
           }
           break;
         case 'onPanStart':
@@ -75,8 +75,9 @@ class ARObjectManager {
         case 'onPanEnd':
           if (onPanEnd != null) {
             final tappedNodeName = call.arguments["name"] as String;
-            final transform =
-                MatrixConverter().fromJson(call.arguments['transform'] as List);
+            final transform = MatrixConverter().fromJson(
+              call.arguments['transform'] as List,
+            );
 
             // Notify callback
             onPanEnd!(tappedNodeName, transform);
@@ -97,8 +98,9 @@ class ARObjectManager {
         case 'onRotationEnd':
           if (onRotationEnd != null) {
             final tappedNodeName = call.arguments["name"] as String;
-            final transform =
-                MatrixConverter().fromJson(call.arguments['transform'] as List);
+            final transform = MatrixConverter().fromJson(
+              call.arguments['transform'] as List,
+            );
 
             // Notify callback
             onRotationEnd!(tappedNodeName, transform);
@@ -123,11 +125,15 @@ class ARObjectManager {
   /// Loads the model at [uri] in the Flutter assets folder ahead of time, so the first [addNode] that uses it doesn't have to wait for it
   ///
   /// Returns whether the model is ready. That is never the case for a [type] that isn't in the Flutter assets folder
-  Future<bool> preloadModel(
-      {required NodeType type, required String uri}) async {
+  Future<bool> preloadModel({
+    required NodeType type,
+    required String uri,
+  }) async {
     try {
-      return await _channel.invokeMethod<bool>(
-              'preloadModel', {'type': type.index, 'uri': uri}) ??
+      return await _channel.invokeMethod<bool>('preloadModel', {
+            'type': type.index,
+            'uri': uri,
+          }) ??
           false;
     } on PlatformException catch (e) {
       print('Platform Exception preloading model: ${e.message}');
@@ -141,21 +147,27 @@ class ARObjectManager {
       node.transformNotifier.addListener(() {
         _channel.invokeMethod<void>('transformationChanged', {
           'name': node.name,
-          'transformation':
-              MatrixValueNotifierConverter().toJson(node.transformNotifier)
+          'transformation': MatrixValueNotifierConverter().toJson(
+            node.transformNotifier,
+          ),
         });
       });
 
       if (anchor is ARPlaneAnchor) {
         // Case 1: Anchor is an ARPlaneAnchor
-        anchor.childNodes
-            .add(node.name); // Update Dart-side anchor's children list
-        return await _channel.invokeMethod<bool>('addNodeToPlaneAnchor',
-            {'node': node.toMap(), 'anchor': anchor.toJson()});
+        anchor.childNodes.add(
+          node.name,
+        ); // Update Dart-side anchor's children list
+        return await _channel.invokeMethod<bool>('addNodeToPlaneAnchor', {
+          'node': node.toMap(),
+          'anchor': anchor.toJson(),
+        });
       } else if (anchor is ARGeospatialAnchor) {
         // Case 2: Anchor is an ARGeospatialAnchor
-        return await _channel.invokeMethod<bool>('addNodeToGeospatialAnchor',
-            {'node': node.toMap(), 'anchor': anchor.toJson()});
+        return await _channel.invokeMethod<bool>('addNodeToGeospatialAnchor', {
+          'node': node.toMap(),
+          'anchor': anchor.toJson(),
+        });
       } else {
         return await _channel.invokeMethod<bool>('addNode', node.toMap());
       }

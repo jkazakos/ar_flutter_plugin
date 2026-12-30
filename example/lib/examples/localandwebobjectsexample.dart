@@ -5,7 +5,7 @@ import 'package:ar_flutter_plugin/managers/ar_session_manager.dart';
 import 'package:ar_flutter_plugin/managers/ar_object_manager.dart';
 import 'package:ar_flutter_plugin/managers/ar_anchor_manager.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ar_flutter_plugin/ar_flutter_plugin.dart';
 import 'package:ar_flutter_plugin/datatypes/config_planedetection.dart';
 import 'package:ar_flutter_plugin/datatypes/node_types.dart';
@@ -41,75 +41,87 @@ class _LocalAndWebObjectsWidgetState extends State<LocalAndWebObjectsWidget> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: AppBar(
-          title: const Text('Local & Web Objects'),
-        ),
-        body: Container(
-            child: Stack(children: [
-          ARView(
-            onARViewCreated: onARViewCreated,
-            planeDetectionConfig: PlaneDetectionConfig.horizontalAndVertical,
-          ),
-          Align(
+      appBar: AppBar(title: const Text('Local & Web Objects')),
+      body: Container(
+        child: Stack(
+          children: [
+            ARView(
+              onARViewCreated: onARViewCreated,
+              planeDetectionConfig: PlaneDetectionConfig.horizontalAndVertical,
+            ),
+            Align(
               alignment: FractionalOffset.bottomCenter,
-              child:
-                  Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    ElevatedButton(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      ElevatedButton(
                         onPressed: onFileSystemObjectAtOriginButtonPressed,
-                        child: Text("Add/Remove Filesystem\nObject at Origin")),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    ElevatedButton(
+                        child: Text("Add/Remove Filesystem\nObject at Origin"),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      ElevatedButton(
                         onPressed: onLocalObjectAtOriginButtonPressed,
-                        child: Text("Add/Remove Local\nObject at Origin")),
-                    ElevatedButton(
+                        child: Text("Add/Remove Local\nObject at Origin"),
+                      ),
+                      ElevatedButton(
                         onPressed: onWebObjectAtOriginButtonPressed,
-                        child: Text("Add/Remove Web\nObject at Origin")),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    ElevatedButton(
+                        child: Text("Add/Remove Web\nObject at Origin"),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      ElevatedButton(
                         onPressed: onLocalObjectShuffleButtonPressed,
-                        child: Text("Shuffle Local\nobject at Origin")),
-                    ElevatedButton(
+                        child: Text("Shuffle Local\nobject at Origin"),
+                      ),
+                      ElevatedButton(
                         onPressed: onWebObjectShuffleButtonPressed,
-                        child: Text("Shuffle Web\nObject at Origin")),
-                  ],
-                )
-              ]))
-        ])));
+                        child: Text("Shuffle Web\nObject at Origin"),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void onARViewCreated(
-      ARSessionManager arSessionManager,
-      ARObjectManager arObjectManager,
-      ARAnchorManager arAnchorManager,
-      ARLocationManager arLocationManager) {
+    ARSessionManager arSessionManager,
+    ARObjectManager arObjectManager,
+    ARAnchorManager arAnchorManager,
+    ARLocationManager arLocationManager,
+  ) {
     this.arSessionManager = arSessionManager;
     this.arObjectManager = arObjectManager;
 
     this.arSessionManager!.onInitialize(
-          showFeaturePoints: false,
-          showPlanes: true,
-          customPlaneTexturePath: "Images/triangle.png",
-          showWorldOrigin: true,
-          handleTaps: false,
-        );
+      showFeaturePoints: false,
+      showPlanes: true,
+      customPlaneTexturePath: "Images/triangle.png",
+      showWorldOrigin: true,
+      handleTaps: false,
+    );
     this.arObjectManager!.onInitialize();
 
     //Download model to file system
     httpClient = new HttpClient();
     _downloadFile(
-        "https://github.com/KhronosGroup/glTF-Sample-Models/raw/master/2.0/Duck/glTF-Binary/Duck.glb",
-        "LocalDuck.glb");
+      "https://github.com/KhronosGroup/glTF-Sample-Models/raw/master/2.0/Duck/glTF-Binary/Duck.glb",
+      "LocalDuck.glb",
+    );
     // Alternative to use type fileSystemAppFolderGLTF2:
     //_downloadAndUnpack(
     //    "https://drive.google.com/uc?export=download&id=1fng7yiK0DIR0uem7XkV2nlPSGH9PysUs",
@@ -141,7 +153,9 @@ class _LocalAndWebObjectsWidgetState extends State<LocalAndWebObjectsWidget> {
     // To print all files in the directory: print(Directory(dir).listSync());
     try {
       await ZipFile.extractToDirectory(
-          zipFile: File('$dir/$filename'), destinationDir: Directory(dir));
+        zipFile: File('$dir/$filename'),
+        destinationDir: Directory(dir),
+      );
       print("Unzipping successful");
     } catch (e) {
       print("Unzipping failed: " + e.toString());
@@ -154,11 +168,12 @@ class _LocalAndWebObjectsWidgetState extends State<LocalAndWebObjectsWidget> {
       this.localObjectNode = null;
     } else {
       var newNode = ARNode(
-          type: NodeType.localGLTF2,
-          uri: "Models/Chicken_01/Chicken_01.gltf",
-          scale: Vector3(0.2, 0.2, 0.2),
-          position: Vector3(0.0, 0.0, 0.0),
-          rotation: Vector4(1.0, 0.0, 0.0, 0.0));
+        type: NodeType.localGLTF2,
+        uri: "Models/Chicken_01/Chicken_01.gltf",
+        scale: Vector3(0.2, 0.2, 0.2),
+        position: Vector3(0.0, 0.0, 0.0),
+        rotation: Vector4(1.0, 0.0, 0.0, 0.0),
+      );
       bool? didAddLocalNode = await this.arObjectManager!.addNode(newNode);
       this.localObjectNode = (didAddLocalNode!) ? newNode : null;
     }
@@ -170,10 +185,11 @@ class _LocalAndWebObjectsWidgetState extends State<LocalAndWebObjectsWidget> {
       this.webObjectNode = null;
     } else {
       var newNode = ARNode(
-          type: NodeType.webGLB,
-          uri:
-              "https://github.com/KhronosGroup/glTF-Sample-Models/raw/master/2.0/Duck/glTF-Binary/Duck.glb",
-          scale: Vector3(0.2, 0.2, 0.2));
+        type: NodeType.webGLB,
+        uri:
+            "https://github.com/KhronosGroup/glTF-Sample-Models/raw/master/2.0/Duck/glTF-Binary/Duck.glb",
+        scale: Vector3(0.2, 0.2, 0.2),
+      );
       bool? didAddWebNode = await this.arObjectManager!.addNode(newNode);
       this.webObjectNode = (didAddWebNode!) ? newNode : null;
     }
@@ -185,9 +201,10 @@ class _LocalAndWebObjectsWidgetState extends State<LocalAndWebObjectsWidget> {
       this.fileSystemNode = null;
     } else {
       var newNode = ARNode(
-          type: NodeType.fileSystemAppFolderGLB,
-          uri: "LocalDuck.glb",
-          scale: Vector3(0.2, 0.2, 0.2));
+        type: NodeType.fileSystemAppFolderGLB,
+        uri: "LocalDuck.glb",
+        scale: Vector3(0.2, 0.2, 0.2),
+      );
       //Alternative to use type fileSystemAppFolderGLTF2:
       //var newNode = ARNode(
       //    type: NodeType.fileSystemAppFolderGLTF2,

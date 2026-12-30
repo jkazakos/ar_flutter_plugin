@@ -7,11 +7,7 @@ import 'package:vector_math/vector_math_64.dart';
 
 /// A result (type, distance from the camera, world transformation) of an intersection found during a hit-test.
 class ARHitTestResult {
-  ARHitTestResult(
-    this.type,
-    this.distance,
-    this.worldTransform,
-  );
+  ARHitTestResult(this.type, this.distance, this.worldTransform);
 
   /// The type of the hit-test result.
   final ARHitTestResultType type;
@@ -51,10 +47,14 @@ Map<String, dynamic> _$ARHitTestResultToJson(ARHitTestResult instance) {
   }
 
   writeNotNull(
-      'type', const ARHitTestResultTypeConverter().toJson(instance.type));
+    'type',
+    const ARHitTestResultTypeConverter().toJson(instance.type),
+  );
   val['distance'] = instance.distance;
-  writeNotNull('worldTransform',
-      const MatrixConverter().toJson(instance.worldTransform));
+  writeNotNull(
+    'worldTransform',
+    const MatrixConverter().toJson(instance.worldTransform),
+  );
   return val;
 }
 

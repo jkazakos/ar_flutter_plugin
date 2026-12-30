@@ -4,7 +4,7 @@ import 'package:ar_flutter_plugin/ar_flutter_plugin.dart';
 import 'package:ar_flutter_plugin/managers/ar_anchor_manager.dart';
 import 'package:ar_flutter_plugin/managers/ar_object_manager.dart';
 import 'package:ar_flutter_plugin/managers/ar_session_manager.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,8 +14,8 @@ const _denied = 0;
 const _granted = 1;
 
 void main() {
-  final messenger = TestWidgetsFlutterBinding.ensureInitialized()
-      .defaultBinaryMessenger;
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
 
   /// The reply to the camera permission request
   late Completer<Map<int, int>> permission;
@@ -25,8 +25,9 @@ void main() {
 
   setUp(() {
     messenger.setMockMethodCallHandler(_permissions, (_) => permission.future);
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views,
-        (call) async {
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
       switch (call.method) {
         case 'create':
           viewId = call.arguments['id'] as int;
@@ -48,32 +49,46 @@ void main() {
 
   /// Shows an [ARView] and returns its managers, once there are any
   Future<List<(ARSessionManager, ARObjectManager, ARAnchorManager)>> show(
-      WidgetTester tester) async {
+    WidgetTester tester,
+  ) async {
     permission = Completer();
     final managers = <(ARSessionManager, ARObjectManager, ARAnchorManager)>[];
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(
+      MaterialApp(
         home: Scaffold(
-            body: ARView(
-                onARViewCreated: (session, objects, anchors, _) =>
-                    managers.add((session, objects, anchors))))));
+          body: ARView(
+            onARViewCreated: (session, objects, anchors, _) =>
+                managers.add((session, objects, anchors)),
+          ),
+        ),
+      ),
+    );
     return managers;
   }
 
   /// Calls [method] on a manager like the platform does. Returns whether anything listens
   Future<bool> callFromPlatform(
-      String channel, String method, Object? arguments) async {
+    String channel,
+    String method,
+    Object? arguments,
+  ) async {
     var isHandled = false;
-    unawaited(messenger.handlePlatformMessage(
+    unawaited(
+      messenger.handlePlatformMessage(
         channel,
-        const StandardMethodCodec()
-            .encodeMethodCall(MethodCall(method, arguments)),
-        (reply) => isHandled = reply != null));
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(method, arguments),
+        ),
+        (reply) => isHandled = reply != null,
+      ),
+    );
     await Future<void>.delayed(Duration.zero);
     return isHandled;
   }
 
-  testWidgets('asks for the camera permission only when it is denied',
-      (tester) async {
+  testWidgets('asks for the camera permission only when it is denied', (
+    tester,
+  ) async {
     await show(tester);
     expect(find.byType(ElevatedButton), findsNothing);
 
@@ -82,8 +97,9 @@ void main() {
     expect(find.byType(ElevatedButton), findsOneWidget);
   });
 
-  testWidgets('can be removed before the permission reply arrives',
-      (tester) async {
+  testWidgets('can be removed before the permission reply arrives', (
+    tester,
+  ) async {
     await show(tester);
     await tester.pumpWidget(const SizedBox());
 
@@ -106,10 +122,9 @@ void main() {
       'aranchors_$viewId': ('unknown', null),
     };
     Future<List<bool>> callAll() async => [
-          for (final MapEntry(:key, value: (method, arguments))
-              in channels.entries)
-            await callFromPlatform(key, method, arguments)
-        ];
+      for (final MapEntry(:key, value: (method, arguments)) in channels.entries)
+        await callFromPlatform(key, method, arguments),
+    ];
 
     expect(await tester.runAsync(callAll), [true, true, true]);
     expect(taps, ['node']);

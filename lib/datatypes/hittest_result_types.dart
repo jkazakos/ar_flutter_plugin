@@ -1,6 +1,2 @@
 /// Determines which types of hit results the plugin supports
-enum ARHitTestResultType {
-  undefined,
-  plane,
-  point,
-}
+enum ARHitTestResultType { undefined, plane, point }
